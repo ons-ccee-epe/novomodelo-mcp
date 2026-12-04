@@ -44,6 +44,13 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
   deixaram de publicar; o de `boundary_conditions.json` entra no lugar. Com o executável,
   o `novomodelo schema export` ainda exporta os dois.
 
+### Fixed
+
+- O `run_plan` avisa quando a simulação não tem `num_scenarios` no `config.json`, como
+  na seleção `replay` da 0.23, na `enumerated` ou sem `simulation.selection`: a
+  estimativa não conta o tempo da simulação, que antes entrava como zero cenários sem
+  aviso.
+
 ## [0.22.0] - 2026-11-26
 
 ### Added

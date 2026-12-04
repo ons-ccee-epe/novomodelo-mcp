@@ -87,6 +87,7 @@ def read_case_params(case_dir: str) -> dict[str, Any]:
         "stopping_mode": training.get("stopping_mode"),
         "simulation_enabled": sim_enabled,
         "simulation_scenarios": sim_sel.get("num_scenarios") if sim_enabled else 0,
+        "simulation_selection_method": sim_sel.get("method") if sim_enabled else None,
         "num_stages": len(stages),
         "openings_per_stage": openings,
         "openings": {
@@ -239,6 +240,13 @@ def build_plan(
         warnings.append(
             f"{target} threads > {perf} núcleos de performance: as threads "
             "extras rodam em núcleos de eficiência e tendem a ATRASAR o run"
+        )
+
+    if params.get("simulation_enabled") and params.get("simulation_scenarios") is None:
+        method = params.get("simulation_selection_method") or "padrão"
+        warnings.append(
+            f"simulação com seleção '{method}': o config.json não dá num_scenarios, e "
+            "a estimativa não conta o tempo da simulação"
         )
 
     current = {
