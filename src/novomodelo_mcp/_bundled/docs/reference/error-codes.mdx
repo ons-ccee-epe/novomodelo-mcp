@@ -134,8 +134,17 @@ the failed read of it:
 [FileNotFound] system/buses.json: No such file or directory (os error 2)
 ```
 
+A case directory without `boundary_conditions.json` gives this `[FileNotFound]`
+line:
+
+```text
+[FileNotFound] boundary_conditions.json: required file 'boundary_conditions.json' (or the deprecated 'initial_conditions.json') not found in case directory
+```
+
 **Resolution:** Create the missing file in the correct subdirectory. The required files are: `config.json`, `penalties.json`, `stages.json`,
-`initial_conditions.json`, `system/buses.json`, and `system/hydros.json`.
+`boundary_conditions.json`, `system/buses.json`, and `system/hydros.json`.
+To create `boundary_conditions.json`, see the
+[boundary conditions page](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson).
 
 ---
 
@@ -153,6 +162,9 @@ parse fails. `config.json` and
 A `training.stopping_rules` entry that carries a field that belongs to a *different* rule `type` — for example,
 `seconds` (a `time_limit` field) on a `bound_stalling` rule — is also rejected
 as a `ParseError` with an `unknown field` message.
+An unknown key in `boundary_conditions.json`, or in an entry of a `post_study_*` list in `stages.json`, is also a `ParseError`; see the
+[boundary conditions page](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson) and the
+[post-study calendars](/en/reference/case-format/stages/#post-study-calendars).
 
 **Display format:**
 
@@ -200,8 +212,8 @@ lead shape is collected under this kind — see
 
 #### Unknown field in a generic-constraint entry
 
-**When it occurs:** Each generic-constraint object accepts exactly five fields
-(`id`, `name`, `description`, `expression`, `slack`); any other key is rejected
+**When it occurs:** Each generic-constraint object accepts exactly six fields
+(`id`, `name`, `description`, `expression`, `active_when`, `slack`); any other key is rejected
 as a `ParseError` with an `unknown field` message.
 
 **Fields:**
@@ -209,16 +221,16 @@ as a `ParseError` with an `unknown field` message.
 | Field     | Description                                                                             |
 | --------- | ---------------------------------------------------------------------------------------- |
 | `path`    | Always `constraints/generic_constraints.json`                                            |
-| `message` | An "unknown field" message, naming the offending key and the five accepted field names |
+| `message` | An "unknown field" message, naming the offending key and the six accepted field names |
 
 **Example:** A constraint object with an extra `type` key:
 
 ```text
-[ParseError] constraints/generic_constraints.json: parse error: unknown field `type`, expected one of `id`, `name`, `description`, `expression`, `slack` at line 10 column 12
+[ParseError] constraints/generic_constraints.json: parse error: unknown field `type`, expected one of `id`, `name`, `description`, `expression`, `active_when`, `slack` at line 10 column 12
 ```
 
 **Resolution:** Remove the unknown field, leaving
-only the five accepted keys. See [Generic Constraints](/en/reference/generic-constraints/) for the grammar.
+only the six accepted keys. See [Generic Constraints](/en/reference/generic-constraints/) for the grammar.
 
 ---
 
@@ -232,7 +244,9 @@ constraint: a required field is missing from `config.json` or `system/hydros.jso
 `min_storage_hm3` exceeds `max_storage_hm3`, or a stage whose `num_openings` is
 0), a field contains an unexpected type, or an entity `id` appears twice in a
 registry file such as `system/buses.json`. Emitted when the fields of a parsed
-file are checked.
+file are checked. A `post_study_*` calendar in `stages.json` with an unparsable date, an `end_date` not after its `start_date`, a repeated `start_date`, or an `id` that breaks the calendar's id rules is also a `SchemaViolation`; see the
+[post-study calendars](/en/reference/case-format/stages/#post-study-calendars) and the
+[boundary conditions page](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson).
 
 **Example:**
 
@@ -318,6 +332,26 @@ refused on the field
 ```text
 <name> must be finite and > 0.0, got <value> for hydro_id <id>
 ```
+
+A bus's deficit curve is checked under this kind too: in `system/buses.json` on
+the field `buses[<i>].deficit_segments[<j>].depth_mw`, and in `penalties.json` on
+`bus.deficit_segments[<j>].depth_mw`. Every segment but the last needs a finite
+`depth_mw` of `0` or more, and the last needs `null`. A curve reports only its
+first defect, and its cost checks run before the depth checks of the segments
+before the last. Each depth message prints as
+`[SchemaViolation] <file>: field <field>: <message>`:
+
+```text
+the last deficit segment must have depth_mw: null (uncapped final segment)
+only the last deficit segment may have depth_mw: null
+depth_mw must be >= 0.0, got <d>
+```
+
+A `null` `bus_id`, `stage_id` or `segment_index` in
+`constraints/penalty_overrides_bus_deficit.parquet` is refused on the field
+`penalty_overrides_bus_deficit[<row>].<column>`, `<row>` counting the file's rows
+from `0`, with the message `value must not be null`; see
+[`constraints/penalty_overrides_bus_deficit.parquet`](/en/reference/case-format/penalties/#constraintspenalty_overrides_bus_deficitparquet).
 
 #### Configuration load rules
 
@@ -443,8 +477,9 @@ composition rules.
 #### Generic-constraint expression rejected
 
 **When it occurs:** An expression in `constraints/generic_constraints.json`
-(`constraints[i].expression`, or `expressions[i].expression` for a named
-expression's own definition) that the grammar or its linearity rule refuses.
+(`constraints[i].expression`, the condition `constraints[i].active_when`, or
+`expressions[i].expression` for a named expression's own definition) that the
+grammar, its linearity rule or its data rules refuse.
 Every message starts with the offending fragment in backticks, as in
 `` `@zz`: unknown name … ``; a problem at the very end of the text ends in
 `(at the end of the expression)` instead.
@@ -456,20 +491,31 @@ Every message starts with the offending fragment in backticks, as in
 | A division by a term that holds an LP variable                     | `division by an expression containing LP variables`                                                                                             |
 | A constant built from numbers that divides by zero                 | `division by zero`                                                                                                                              |
 | A numeric literal too large to represent                           | `numeric literal <text> is not finite`                                                                                                          |
-| A constant part in an expression with no relational operator       | `an expression without a relational operator cannot have a constant part; put the bound in generic_constraint_bounds.parquet or use <=, >= or ==` |
 | Two relational operators                                           | `a generic constraint expression carries at most one relational operator (<=, >=, ==); an inline double-relational range is not supported — split into two constraints` |
 | A relational operator inside parentheses                           | `a relational operator is only allowed at the top level`                                                                                        |
-| A bare `<` or `>`                                                  | `bare '<' at position <n> is not a valid operator; use '<=' for a relational bound`                                                              |
+| A bare `<` or `>` outside a condition                              | `bare '<' is not a valid operator in a constraint expression; use '<=' for a relational bound` |
 | Parentheses and unary signs nested deeper than 256 levels          | `expression nests deeper than 256 levels`                                                                                                       |
 | A named-expression body with a relational operator                 | `a named expression cannot contain a relational operator`                                                                                       |
-| A named-expression body that reads no LP variable                  | `"<name>" contains no LP variable; declare it in generic_parameters.json as a kind "expression" parameter`                                       |
+| A condition, in `active_when`, that reads an LP variable | `a condition may read only data, not an LP variable` |
+| An `if()` condition that reads an LP variable | `an if() condition may read only data, not an LP variable` |
+| A condition, in `active_when` or in `if()`, that reads `hydro_availability` | `a condition cannot read hydro_availability: it is the capacity of a plant, resolved per stage and block, not a scenario value` |
+| An `if()` in an `active_when` condition | `an activation condition cannot use if()` |
+| A chained comparison (`30 <= bus_load_value(0) <= 50`) | `a comparison relates exactly two expressions; join comparisons with 'and' or 'or'` |
+| `and` or `or` outside a condition (`hydro_generation(0) <= 5 and @a <= 1`) | `unexpected 'and' after a complete expression`; for `or`, `unexpected 'or' after a complete expression` |
+| An `if()` without exactly three arguments | `if() takes exactly three arguments: a condition and two expressions` |
+| `if()` branches that differ in an LP-variable term | `the branches of if() may differ only in constants and data` |
+| `hydro_availability` scaling an LP variable | `hydro_availability cannot scale an LP variable: a plant capacity moves only into the bounds` |
+| A named argument other than `bus=` and the bus pair (`hydro_turbined(5, foo=2)`) | `unknown named argument "<key>" in variable "<name>": only "bus" is supported` |
+| `line_flow` with an argument other than the bus pair (`line_flow(0)`) | `expected "source_bus" or "target_bus" in "line_flow" pair form; write "line_flow(source_bus=X, target_bus=Y)"` |
+| A bus pair of `line_exchange` or `line_flow` that no line connects | `no line connects buses source_bus=<a> and target_bus=<b>` |
+| A bus pair of `line_exchange` or `line_flow` that more than one line connects | `buses <a> and <b> are connected by more than one line, so (source_bus=<a>, target_bus=<b>) does not identify a single line; reference the intended line by its id, or sum the lines with a named expression` |
 
 **Fields:**
 
 | Field     | Description                                                          |
 | --------- | -----------------------------------------------------------------------|
 | `path`    | Always `constraints/generic_constraints.json`                        |
-| `field`   | `constraints[i].expression` or `expressions[i].expression`            |
+| `field`   | `constraints[i].expression`, `constraints[i].active_when` or `expressions[i].expression` |
 | `message` | The quoted fragment followed by one of the messages in the table above |
 
 **Example:** A product of two LP variables:
@@ -482,10 +528,15 @@ Every message starts with the offending fragment in backticks, as in
 number, a scalar parameter or an expression built from them, and divide only
 by such a constant. Check that each `@name` matches a parameter declared in
 `constraints/generic_parameters.json` or an entry of this file's own
-`expressions` array; move a body that reads no LP variable into
-`constraints/generic_parameters.json` as an `expression` parameter. See
+`expressions` array. Let a condition, in `active_when` or in `if()`, read
+only numbers, `@parameters`, `bus_load_value` and named expressions that read
+no LP variable, and give both branches of an `if()` the same LP-variable terms.
+Join comparisons with `and` and `or`, and address a line by the bus pair of
+exactly one declared line, or by its id. See
 [Generic Constraints — Expression grammar](/en/reference/generic-constraints/#expression-grammar)
-for the full grammar.
+for the full grammar,
+[Scenario data and `if()`](/en/reference/generic-constraints/#scenario-data-and-if) and
+[`active_when` conditions](/en/reference/generic-constraints/#active_when-conditions).
 
 #### Scalar parameter entry rejected
 
@@ -499,8 +550,12 @@ as for a [generic-constraint expression](#generic-constraint-expression-rejected
 | A payload field of another kind, such as `values` on a `constant` | `scalar_parameters[i].<field>`    | `"values" is only valid for kind "per_stage" or "seasonal", not "constant"`                                 |
 | An `expression` parameter without its formula                     | `scalar_parameters[i].expression` | `"expression" kind requires an "expression" field`                                                         |
 | An LP variable in the formula                                     | `scalar_parameters[i].expression` | `an LP variable cannot appear in a scalar-parameter expression`                                            |
+| A call whose name is neither an LP variable nor a data term       | `scalar_parameters[i].expression` | `unknown variable name "<name>": not a recognised LP variable name`                                        |
 | An `@name` that is not a scalar parameter                         | `scalar_parameters[i].expression` | `unknown scalar parameter "@<name>"; a named expression cannot appear in a scalar-parameter expression`    |
 | A relational operator in the formula                              | `scalar_parameters[i].expression` | `a scalar-parameter expression cannot contain a relational operator`                                       |
+| A scenario load (`bus_load_value`) in the formula                  | `scalar_parameters[i].expression` | `"bus_load_value" reads scenario data, which a scalar parameter cannot read` |
+| A plant capacity (`hydro_availability`) in the formula             | `scalar_parameters[i].expression` | `"hydro_availability" reads a plant capacity, which a scalar parameter cannot read` |
+| An `if()` in the formula                                          | `scalar_parameters[i].expression` | `` `if()` is not supported in this expression context `` |
 | A constant that divides by zero                                   | `scalar_parameters[i].expression` | `division by zero`                                                                                        |
 | A reference cycle among `expression` parameters                   | `scalar_parameters`               | `expression-parameter reference cycle detected: <a> -> <b> -> ... -> <a>`                                  |
 
@@ -520,9 +575,9 @@ as for a [generic-constraint expression](#generic-constraint-expression-rejected
 
 **Resolution:** Give each entry only the payload field of its kind. Build an
 `expression` parameter from numbers and other scalar parameters only, with no
-relational operator, and break any cycle among them. A formula over LP
-variables belongs in `constraints/generic_constraints.json` as a named
-expression. See
+scenario data, plant capacity, `if()` or relational operator, and break any
+cycle among them. A formula over LP variables or scenario data belongs in
+`constraints/generic_constraints.json` as a named expression. See
 [Generic Constraints — `expression` parameters](/en/reference/generic-constraints/#expression-parameters).
 A formula whose value is not finite only at some stage and block is reported
 by [`GenericConstraintValidationError`](#genericconstraintvalidationerror).
@@ -734,8 +789,9 @@ instead, as in `thermals[id=0]`.
 
 **Resolution:** Keep one of the two keys: give `lead_stages` an integer of at
 least 1, or `lead_time_hours` a number above 0. For a lead longer than the study
-horizon, shorten the lead, or declare, in `post_study_stages.json`, a post-study stage that the lead
-reaches. See
+horizon, shorten the lead, or declare a post-study stage that the lead reaches in the
+`post_study_thermal_stages` list of `stages.json` (see the
+[post-study calendars](/en/reference/case-format/stages/#post-study-calendars)). See
 [System Element Modeling Overview §4](/en/math/system-elements#anticipated-thermal-plants) for the
 anticipated-thermal model and
 [`system/thermals.json`](/en/reference/case-format/system/#systemthermalsjson)
@@ -864,7 +920,8 @@ only. See [hydros case format](/en/reference/case-format/hydros) for the
 **When it occurs:** A cross-entity foreign-key reference points to an entity
 that does not exist in the expected registry. For example, one of a hydro
 plant's unit groups' `bus_id` references a bus that is not in
-`system/buses.json`. Emitted when the cross-entity references are resolved.
+`system/buses.json`. Emitted when the cross-entity references are resolved. A `boundary_conditions.json` entry that carries values for an undeclared plant is also an `InvalidReference`, except a thermal with `commitments` ([Commitment on a non-anticipated thermal](#commitment-on-a-non-anticipated-thermal)); see the
+[boundary conditions page](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson).
 
 **Example:**
 
@@ -880,6 +937,26 @@ A hydro whose `tailrace_flow` influence list names a hydro that does not exist:
 
 ```text
 [InvalidReference] system/hydros.json (Hydro 3): Hydro 3 references non-existent Hydro 200 via field 'tailrace_flow.incremental_inflow_influences.hydro_id'
+```
+
+A `constraints/penalty_overrides_bus_deficit.parquet` row whose `bus_id` is not in
+`system/buses.json`, reported once per undeclared bus; `<i>` is the position of the
+bus's first row once the rows are sorted by `bus_id`, `stage_id`, `block_id` and
+`segment_index`:
+
+```text
+[InvalidReference] constraints/penalty_overrides_bus_deficit.parquet (BusDeficitOverrideRow[<i>]): BusDeficitOverrideRow[<i>] references non-existent Bus <id> via field 'bus_id'
+```
+
+A generic-constraint data term that names a bus or a hydro the case does not
+declare is reported once for each constraint that reads it:
+
+```text
+[InvalidReference] constraints/generic_constraints.json (GenericConstraint 1 data term bus_load_value(5)): GenericConstraint 1 data term bus_load_value(5) references non-existent Bus 5
+```
+
+```text
+[InvalidReference] constraints/generic_constraints.json (GenericConstraint 1 hydro_availability(7)): GenericConstraint 1 hydro_availability(7) references non-existent Hydro 7
 ```
 
 **Resolution:** Either add the referenced entity to its registry file, or
@@ -935,7 +1012,12 @@ Three cases emit this kind: a unit-group `id` declared twice in one hydro plant
 (unit-group ids are unique within a plant, not globally); a policy-graph node
 `id` declared twice in `policy_graph.nodes[]` of `stages.json`; and two rows of a
 `constraints/*_bounds.parquet` override file that set the same column for the
-same entity, stage and block. An entity `id` declared twice in a registry file,
+same entity, stage and block, two rows of
+`constraints/penalty_overrides_bus.parquet`, `penalty_overrides_line.parquet`,
+`penalty_overrides_hydro.parquet` or `penalty_overrides_ncs.parquet` that set the
+same column for the same entity and stage, or two rows of
+`constraints/penalty_overrides_bus_deficit.parquet` that set the same
+`segment_index` for the same bus, stage and block. An entity `id` declared twice in a registry file,
 such as two buses with the same `id` in `system/buses.json`, is a
 [`SchemaViolation`](#schemaviolation), not a `DuplicateId`; see the
 two-buses example there.
@@ -946,8 +1028,24 @@ two-buses example there.
 [DuplicateId] system/hydros.json (Hydro 0): Hydro 0: unit group id 0 is declared more than once; unit group ids must be unique within a plant
 ```
 
+Two rows of `constraints/penalty_overrides_bus_deficit.parquet` that set segment 1
+of bus 1 for the whole of stage 1; a repeated segment is reported once, however
+many rows repeat it:
+
+```text
+[DuplicateId] constraints/penalty_overrides_bus_deficit.parquet (bus_id=1, stage_id=1): Bus 1: penalty_overrides_bus_deficit sets depth_mw of segment_index=1 twice for stage_id=1, stage-wide
+```
+
+Two rows of `constraints/penalty_overrides_bus.parquet` that set `excess_cost` of bus 1
+at stage 0:
+
+```text
+[DuplicateId] constraints/penalty_overrides_bus.parquet (bus_id=1, stage_id=0): Bus 1: penalty_overrides_bus sets excess_cost twice for stage_id=0, stage-wide
+```
+
 **Resolution:** Rename the repeated unit-group or node `id`, or remove or merge
-the bound-override rows that set the same column twice.
+the bound-override rows that set the same column twice, the penalty-override rows
+that set the same cost twice and the deficit-override rows that repeat a segment.
 
 ---
 
@@ -984,11 +1082,13 @@ A `constraints/hydro_bounds.parquet` storage bound outside the reservoir's range
 or a study stage whose minimum storage exceeds its maximum, is reported under
 this kind too — see
 [Stage storage bounds refused at load](#stage-storage-bounds-refused-at-load).
-An initial storage outside the hydro's storage range, or listed in the wrong
-`initial_conditions.json` array, is reported under this kind too — see
+An initial storage in `boundary_conditions.json` outside the hydro's storage range
+is reported under this kind too — see
 [Initial storage refused at load](#initial-storage-refused-at-load).
 A hydro whose `spillage.min_spillage_m3s` exceeds its `spillage.max_spillage_m3s` is reported under this kind too — see
 [Inverted entity spillage bounds](#inverted-entity-spillage-bounds).
+A `constraints/penalty_overrides_bus_deficit.parquet` key whose depths break the deficit-curve rules is reported under this kind too — see
+[Invalid bus deficit override curve](#invalid-bus-deficit-override-curve).
 
 #### Generic-constraint bounds row with neither endpoint and no affine remainder
 
@@ -1126,18 +1226,16 @@ entity value for that stage or block.
 
 #### Initial storage refused at load
 
-**When it occurs:** `initial_conditions.json` seeds a hydro's storage outside
-its range or in the array that does not match its `filling` configuration:
+**When it occurs:** A hydro's `storage_hm3` in `boundary_conditions.json` seeds
+its storage outside its range:
 
-- A `storage[].value_hm3` of a hydro without a `filling` configuration lies
+- A `hydros[].storage_hm3` of a hydro without a `filling` configuration lies
   outside that hydro's own `[min_storage_hm3, max_storage_hm3]` from
   `system/hydros.json`, beyond a relative tolerance of `1e-9` (an absolute one
   below 1 hm³). A hydro that enters service after the first stage is checked
   too. The value is refused, never clamped. A hydro whose `min_storage_hm3`
   exceeds its `max_storage_hm3` reports that [`SchemaViolation`](#schemaviolation)
   instead.
-- A hydro with a `filling` configuration is listed under `storage`, or a hydro
-  without one is listed under `filling_storage`.
 
 The stage `min_storage_hm3` and `max_storage_hm3` of
 `constraints/hydro_bounds.parquet` bound the end of their stage, not the initial
@@ -1148,18 +1246,54 @@ storage; a seed outside the bounds of the hydro's first operating stage is the
 
 | Field         | Description |
 | ------------- | ----------- |
-| `description` | Contains a `[InvalidValue] initial_conditions.json (Hydro <id>): Hydro <id>: initial storage (<value>) must lie in [min_storage_hm3, max_storage_hm3] = [<min>, <max>]` line for a value out of range, or `Hydro <id>: has a filling configuration, so its initial storage belongs in filling_storage, not storage` or `Hydro <id>: has no filling configuration, so its initial storage belongs in storage, not filling_storage` for the wrong array |
+| `description` | Contains a `[InvalidValue] boundary_conditions.json (Hydro <id>): Hydro <id>: initial storage (storage_hm3 = <value>) must lie in [min_storage_hm3, max_storage_hm3] = [<min>, <max>]` line |
 
 **Example:**
 
 ```text
-[InvalidValue] initial_conditions.json (Hydro 0): Hydro 0: initial storage (1200) must lie in [min_storage_hm3, max_storage_hm3] = [0, 1000]
+[InvalidValue] boundary_conditions.json (Hydro 0): Hydro 0: initial storage (storage_hm3 = 1200) must lie in [min_storage_hm3, max_storage_hm3] = [0, 1000]
 ```
 
-**Resolution:** Set the value inside the hydro's `[min_storage_hm3,
-max_storage_hm3]`, or move the entry to `filling_storage` for a hydro with a
-`filling` configuration and to `storage` for one without. See
-[Initial Conditions](/en/reference/case-format/initial-conditions/).
+**Resolution:** Set the hydro's `storage_hm3` inside its `[min_storage_hm3,
+max_storage_hm3]`. See the
+[`boundary_conditions.json` reference](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson).
+
+#### Invalid bus deficit override curve
+
+**When it occurs:** A key `(bus_id, stage_id, block_id)` of
+`constraints/penalty_overrides_bus_deficit.parquet` lists each of the bus's
+segment indices once and has no repeated row, but its depths, taken with the
+bus's segment costs, break a deficit-curve rule: a segment before the last has a
+`null`, negative or non-finite `depth_mw`, or the last segment has a `depth_mw`
+that is not `null`. Each key reports its first defect. A key refused as an
+[incomplete key](#incomplete-bus-deficit-override-key) or for a repeated segment
+([`DuplicateId`](#duplicateid)) is not checked.
+
+**Fields:**
+
+| Field         | Description |
+| ------------- | ----------- |
+| `description` | Contains a `[InvalidValue] constraints/penalty_overrides_bus_deficit.parquet (bus_id=<id>, stage_id=<s>): Bus <id>: penalty_overrides_bus_deficit curve at stage_id=<s>, <site>: segment_index=<j>: <defect>` line, one per key |
+
+`<site>` is `stage-wide` or `block_id=<b>`, as for an incomplete key, and
+`<defect>` is one of:
+
+```text
+only the last deficit segment may have depth_mw: null
+depth_mw must be finite, got <d>
+depth_mw must be >= 0.0, got <d>
+the last deficit segment must have depth_mw: null (uncapped final segment)
+```
+
+**Example:**
+
+```text
+[InvalidValue] constraints/penalty_overrides_bus_deficit.parquet (bus_id=0, stage_id=1): Bus 0: penalty_overrides_bus_deficit curve at stage_id=1, stage-wide: segment_index=0: depth_mw must be >= 0.0, got -5
+```
+
+**Resolution:** Give every segment but the last a finite `depth_mw` of `0` or
+more, and the last segment `null`; see
+[`constraints/penalty_overrides_bus_deficit.parquet`](/en/reference/case-format/penalties/#constraintspenalty_overrides_bus_deficitparquet).
 
 ---
 
@@ -1248,17 +1382,22 @@ was violated and which entities are involved. For the two penalty rules, see
 ([Commitment on a non-anticipated thermal](#commitment-on-a-non-anticipated-thermal),
 [Missing commitment window on an anticipated thermal](#missing-commitment-window-on-an-anticipated-thermal),
 [Post-study boundary unanchored or malformed](#post-study-boundary-unanchored-or-malformed) and
-[Uncovered or over-covered past_anticipated_commitments window](#uncovered-or-over-covered-past_anticipated_commitments-window)),
+[Uncovered or over-covered commitment window](#uncovered-or-over-covered-commitment-window)),
 the undeclared-`stage_id` bound-override rule
 ([Undeclared `stage_id` in bound-override parquet](#undeclared-stage_id-in-bound-override-parquet)) and
 the per-block generic-constraint references
 ([Per-block generic-constraint references](#per-block-generic-constraint-references)).
+The boundary file-set rules are under
+[Deprecated and current boundary files together](#deprecated-and-current-boundary-files-together) and
+[Post-study calendar beside the deprecated boundary files](#post-study-calendar-beside-the-deprecated-boundary-files).
 The pumping-station rule is under
 [Pumping station outside its endpoints' Operating windows](#pumping-station-outside-its-endpoints-operating-windows).
 The computed-FPHA geometry rule is under
 [Computed-FPHA geometry short of the storage range](#computed-fpha-geometry-short-of-the-storage-range).
 The estimation-window rule is under
 [Estimation history years outside the history](#estimation-history-years-outside-the-history).
+The bus deficit override key rule is under
+[Incomplete bus deficit override key](#incomplete-bus-deficit-override-key).
 The horizon rule of [Invalid anticipated-thermal lead](#invalid-anticipated-thermal-lead) also prints a
 `[BusinessRuleViolation]` line; that entry sits under `SchemaViolation`, where two of its four lines print.
 The stage-volume rules of generic constraints are under
@@ -1289,60 +1428,65 @@ for the current file's schema.
 
 #### Commitment on a non-anticipated thermal
 
-**When it occurs:** `initial_conditions.json`'s `past_anticipated_commitments`
-entries declare an externally-decided commitment for an anticipated thermal,
-keyed by `thermal_id`. Case validation rejects any entry whose `thermal_id`
-names no thermal with an `anticipated_config` — either the thermal does not
-exist, or it exists but is not configured as anticipated.
+**When it occurs:** The `commitments` of a `thermals[]` entry in
+`boundary_conditions.json` declare an externally-decided commitment for an
+anticipated thermal, keyed by the entry's `thermal_id`. Case validation rejects
+any entry whose `thermal_id` names no thermal with an `anticipated_config` —
+either the thermal does not exist, or it exists but is not configured as
+anticipated.
 
 **Fields:**
 
-| Field         | Description                                                                                                                                                                                                                     |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `description` | Contains a `[BusinessRuleViolation] initial_conditions.json (initial_conditions.past_anticipated_commitments[thermal_id=<id>]): Thermal <id>: referenced in past_anticipated_commitments but is not an anticipated thermal (anticipated_config is None or thermal does not exist)` line |
-
-**Example:**
-
-```
-constraint violation: [BusinessRuleViolation] initial_conditions.json (initial_conditions.past_anticipated_commitments[thermal_id=12]): Thermal 12: referenced in past_anticipated_commitments but is not an anticipated thermal (anticipated_config is None or thermal does not exist)
-```
-
-**Resolution:** Either set `anticipated_config` on thermal `<id>` in
-`system/thermals.json`, or remove/correct the `thermal_id` in the offending
-`past_anticipated_commitments` entry. See
-[System Element Modeling Overview §4](/en/math/system-elements#anticipated-thermal-plants) for anticipated-thermal configuration and [Case Format](/en/reference/case-format/)
-for `initial_conditions.json`'s schema.
-
-#### Missing commitment window on an anticipated thermal
-
-**When it occurs:** Every thermal with an `anticipated_config` needs at least one
-window in `initial_conditions.json`'s `past_anticipated_commitments`, keyed by
-`thermal_id`. Case validation rejects a thermal that has none, for a lead given in
-stages and for a lead given in hours alike.
-
-**Fields:**
-
-| Field         | Description                                                                                                                                                                                                                                                             |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `description` | Contains a `[BusinessRuleViolation] initial_conditions.json (initial_conditions.past_anticipated_commitments): Thermal <id>: missing entry in initial_conditions.past_anticipated_commitments; every anticipated thermal must have at least one commitment window` line |
+| Field         | Description |
+| ------------- | ----------- |
+| `description` | Contains a `[BusinessRuleViolation] boundary_conditions.json (thermals[thermal_id=<id>].commitments): thermal <id>: referenced in commitments but is not an anticipated thermal (anticipated_config is None or thermal does not exist)` line |
 
 **Example:**
 
 ```text
-[BusinessRuleViolation] initial_conditions.json (initial_conditions.past_anticipated_commitments): Thermal 0: missing entry in initial_conditions.past_anticipated_commitments; every anticipated thermal must have at least one commitment window
+[BusinessRuleViolation] boundary_conditions.json (thermals[thermal_id=12].commitments): thermal 12: referenced in commitments but is not an anticipated thermal (anticipated_config is None or thermal does not exist)
 ```
 
-**Resolution:** Add a window for the thermal to `past_anticipated_commitments` (a
+**Resolution:** Either set `anticipated_config` on thermal `<id>` in
+`system/thermals.json`, or remove or correct the `thermal_id` of the offending
+`thermals[]` entry in `boundary_conditions.json`. See
+[System Element Modeling Overview §4](/en/math/system-elements#anticipated-thermal-plants) for anticipated-thermal configuration and the
+[`boundary_conditions.json` reference](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson)
+for `commitments`.
+
+#### Missing commitment window on an anticipated thermal
+
+**When it occurs:** Every thermal with an `anticipated_config` needs at least one
+window in the `commitments` of its `thermals[]` entry in `boundary_conditions.json`,
+keyed by `thermal_id`. Case validation rejects a thermal that has none, for a lead given in
+stages and for a lead given in hours alike.
+
+**Fields:**
+
+| Field         | Description |
+| ------------- | ----------- |
+| `description` | Contains a `[BusinessRuleViolation] boundary_conditions.json (thermals[thermal_id=<id>].commitments): thermal <id>: no commitments in boundary_conditions.json; every anticipated thermal must have at least one commitment window` line |
+
+**Example:**
+
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[thermal_id=0].commitments): thermal 0: no commitments in boundary_conditions.json; every anticipated thermal must have at least one commitment window
+```
+
+**Resolution:** Add a window for the thermal to its `commitments` (a
 committed `0` MW is an explicit window), or remove the thermal's `anticipated_config`.
-See [Uncovered or over-covered `past_anticipated_commitments` window](#uncovered-or-over-covered-past_anticipated_commitments-window)
-for the coverage the windows must reach and [Case Format](/en/reference/case-format/)
-for `initial_conditions.json`'s schema.
+See [Uncovered or over-covered commitment window](#uncovered-or-over-covered-commitment-window)
+for the coverage the windows must reach and the
+[`boundary_conditions.json` reference](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson)
+for its schema.
 
 #### Post-study boundary unanchored or malformed
 
-**When it occurs:** The business-rule check validates `post_study_stages.json` — the
-post-horizon boundary calendar — and the anticipated-thermal deliveries that
-resolve onto it. Several distinct failures are collected under this one check.
+**When it occurs:** The business-rule check validates the post-study boundary — the
+`post_study_thermal_stages` calendar in `stages.json`, and the `post_study_bounds`
+and `commitments` of `boundary_conditions.json` — and the anticipated-thermal
+deliveries that resolve onto it. Several distinct failures are collected under
+this one check.
 (A plant whose lead is longer than the whole study horizon and reaches **no**
 declared post-study stage is caught earlier, at anticipated-thermal validation,
 with a
@@ -1351,15 +1495,20 @@ message (see
 [Invalid anticipated-thermal lead](#invalid-anticipated-thermal-lead)); to clear
 it, shorten the lead or declare a post-study stage the lead reaches — see
 [System Element Modeling Overview §4](/en/math/system-elements#anticipated-thermal-plants).)
-The post-study failures, keyed to `post_study_stages.json`:
+The post-study failures:
 
-- The post-study calendar's first stage does not start exactly at the study
-  horizon end.
-- The post-study stages are not date-contiguous (a gap or overlap between
-  consecutive stages).
-- A post-study stage's `duration_hours` rounds to a non-positive whole-day span.
+- A calendar failure reported on `stages.json` as a `BusinessRuleViolation`: the
+  first post-study stage does not start exactly at the study horizon end, or the
+  post-study stages are not date-contiguous (a gap or overlap between consecutive
+  stages).
+- A calendar failure reported on `stages.json` as a [`SchemaViolation`](#schemaviolation),
+  because the load refuses the file before the business-rule check runs: an
+  unparsable date, an `end_date` not after its `start_date`, a repeated
+  `start_date`, an `id` that collides with another stage `id`, a thermal-calendar
+  `id` that does not continue the largest study stage `id` in `start_date` order, or a
+  water-calendar `id` at or below the largest study stage `id`.
 - **Rule 1** — a plant's lead reaches a post-study stage with no
-  `thermal_bounds` cell for its `(thermal_id, post_study_stage_index)`.
+  `post_study_bounds` row for that stage's `stage_id`.
 - **V2** — a plant's commitments decided before the study and delivered past the
   horizon do not tile the post-study stages they cover at coverage `1.0`.
 - **V3** — a commitment window covers a post-study stage the study itself
@@ -1367,57 +1516,67 @@ The post-study failures, keyed to `post_study_stages.json`:
 - **V5** — a non-zero fixed commitment covers a post-study stage outside the
   plant's commissioning window.
 
+The reached-stage rules (Rule 1, V2, V3, V5) are reported on `boundary_conditions.json`
+as `BusinessRuleViolation`.
+
 **Fields:**
 
-| Field         | Description                                                                                                        |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------|
-| `description` | Contains one `[BusinessRuleViolation] post_study_stages.json (...): <message>` line per failure — see the messages below |
+| Field         | Description |
+| ------------- | ----------- |
+| `description` | Contains one `[BusinessRuleViolation] stages.json (...): <message>` line per calendar failure, or one `[BusinessRuleViolation] boundary_conditions.json (thermals[id=<id>].anticipated_config): <message>` line per reached-stage failure — see the messages below |
 
 **Example:**
 
-```
-constraint violation: [BusinessRuleViolation] post_study_stages.json (thermal_stages[0].start_date): first post-study stage starts 2026-09-08 but the study horizon ends 2026-09-05; the post-study calendar must begin exactly at the study horizon end.
-```
-
-```
-constraint violation: [BusinessRuleViolation] post_study_stages.json (thermal_stages start_date=2026-10-01): post-study stages are not date-contiguous: the stage starting 2026-09-05 ends 2026-09-28 but the next stage starts 2026-10-01; each stage must end exactly where the next begins.
+```text
+[BusinessRuleViolation] stages.json (post_study_thermal_stages[0].start_date): first post-study stage starts 2026-09-08 but the study horizon ends 2026-09-05; the post-study calendar must begin exactly at the study horizon end.
 ```
 
-```
-constraint violation: [BusinessRuleViolation] post_study_stages.json (thermals[id=12].anticipated_config): Thermal 12: anticipated lead reaches post-study stage index 0, but post_study_stages.json has no thermal_bounds entry for (thermal_id 12, post_study_stage_index 0).
-```
-
-```
-constraint violation: [BusinessRuleViolation] post_study_stages.json (thermals[id=12].anticipated_config): Thermal 12: past_anticipated_commitments do not tile post-study stage index(es) [0] at coverage 1.0; declare the fixed commitment for each (a committed 0 MW is explicit).
+```text
+[BusinessRuleViolation] stages.json (post_study_thermal_stages start_date=2026-10-01): post-study stages are not date-contiguous: the stage starting 2026-09-05 ends 2026-09-28 but the next stage starts 2026-10-01; each stage must end exactly where the next begins.
 ```
 
-```
-constraint violation: [BusinessRuleViolation] post_study_stages.json (thermals[id=12].anticipated_config): Thermal 12: past_anticipated_commitments cover post-study stage index(es) [1], which the study itself decides; a declared fixed value there contradicts the study's own decision. Remove the window, or lengthen anticipated_config's lead so the delivery becomes pre-study-decided.
-```
-
-```
-constraint violation: [BusinessRuleViolation] post_study_stages.json (thermals[id=12].anticipated_config): Thermal 12: past_anticipated_commitments cover post-study stage index(es) [2], which are past the plant's decision reach and cannot be represented. Remove the window, or shorten anticipated_config's lead so the delivery falls inside the reach.
+```text
+[SchemaViolation] stages.json: field post_study_thermal_stages[1].id: stage starting 2025-01-08 has id 14, expected 13 (the largest study stage id + 1 + its position in start_date order)
 ```
 
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=12].anticipated_config): thermal 12: stage 13 is decided in-study and needs a post_study_bounds row in boundary_conditions.json.
 ```
-constraint violation: [BusinessRuleViolation] post_study_stages.json (thermals[id=12].anticipated_config): Thermal 12: past_anticipated_commitments window [2026-10-01, 2026-11-01) value_mw = 120 covers post-study stage index 0, which is outside the plant's commissioning window [entry=Some(0), exit=Some(6)); the plant is not in service for this stage and the fixed commitment cannot be delivered. Declare a zero commitment at this stage, or widen the commissioning window.
+
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=12].anticipated_config): thermal 12: commitments do not tile post-study stage(s) [12] at coverage 1.0; declare the fixed commitment for each (a committed 0 MW is explicit).
 ```
 
-**Resolution:** Declare `post_study_stages.json` with its first stage starting
-exactly at the study horizon end and every stage date-contiguous with the next.
-Add a `thermal_bounds` cell for every `(thermal_id, post_study_stage_index)` a
-plant's in-study-decided lead reaches. Tile every post-study stage that a
-`past_anticipated_commitments` window for a commitment decided before the study
-covers, at coverage `1.0`, never covering a stage the study decides or one past the plant's reach,
-and keep a non-zero fixed commitment inside the plant's commissioning window.
-See [Post-Study Boundary & Chained Studies](/en/math/post-study-boundary) for the boundary model and
-[Case Format](/en/reference/case-format/) for
-`post_study_stages.json`'s schema.
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=12].anticipated_config): thermal 12: commitments cover post-study stage(s) [13], which the study itself decides; a declared fixed value there contradicts the study's own decision. Remove the window, or lengthen anticipated_config's lead so the delivery becomes pre-study-decided.
+```
 
-#### Uncovered or over-covered `past_anticipated_commitments` window
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=12].anticipated_config): thermal 12: commitments cover post-study stage(s) [14], which are past the plant's decision reach and cannot be represented. Remove the window, or shorten anticipated_config's lead so the delivery falls inside the reach.
+```
 
-**When it occurs:** An anticipated thermal's `past_anticipated_commitments`
-windows must tile exactly the **in-study** delivery stages the plant decided
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=12].anticipated_config): thermal 12: commitments window [2026-10-01, 2026-11-01) value_mw = 120 covers post-study stage 12, which is outside the plant's commissioning window [entry=Some(0), exit=Some(6)); the plant is not in service for this stage and the fixed commitment cannot be delivered. Declare a zero commitment at this stage, or widen the commissioning window.
+```
+
+**Resolution:** Declare the `post_study_thermal_stages` calendar in `stages.json`
+with its first stage starting exactly at the study horizon end, every stage
+date-contiguous with the next, and ids that continue the largest study stage id in
+`start_date` order. Add a `post_study_bounds` row to the plant's `thermals[]` entry
+in `boundary_conditions.json` for every post-study stage that the plant's
+in-study-decided lead reaches. Tile every post-study stage that a `commitments`
+window for a commitment decided before the study covers, at coverage `1.0`, never
+covering a stage the study decides or one past the plant's reach, and keep a
+non-zero fixed commitment inside the plant's commissioning window.
+See [Post-Study Boundary & Chained Studies](/en/math/post-study-boundary) for the boundary model,
+the [post-study calendars](/en/reference/case-format/stages/#post-study-calendars) and the
+[`boundary_conditions.json` reference](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson)
+for the file schemas.
+
+#### Uncovered or over-covered commitment window
+
+**When it occurs:** An anticipated thermal's `commitments`
+windows in `boundary_conditions.json` must tile exactly the **in-study** delivery stages the plant decided
 before the study — every such stage covered at fraction `1.0` — and never a
 stage the study itself decides. The business-rule check reports a gap (an
 uncovered leading stage), an over-reach (a window covering a study-decided
@@ -1431,22 +1590,22 @@ separately, under
 
 **Fields:**
 
-| Field         | Description                                                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------|
-| `description` | Contains a `[BusinessRuleViolation] initial_conditions.json (thermals[id=<id>].anticipated_config): <message>` line — see the messages below |
+| Field         | Description |
+| ------------- | ----------- |
+| `description` | Contains a `[BusinessRuleViolation] boundary_conditions.json (thermals[id=<id>].anticipated_config): <message>` line — see the messages below |
 
 **Example:**
 
-```
-constraint violation: [BusinessRuleViolation] initial_conditions.json (thermals[id=7].anticipated_config): Thermal 7: past_anticipated_commitments do not tile the leading 2 delivery stage(s) at coverage 1.0; study stage id(s) [0] are not covered exactly once. Write a commitment window (a committed 0 MW is explicit) for every leading delivery stage.
-```
-
-```
-constraint violation: [BusinessRuleViolation] initial_conditions.json (thermals[id=7].anticipated_config): Thermal 7: past_anticipated_commitments cover study stage id(s) [3] beyond the leading 2 calendar-derived delivery stage(s); a commitment window may not cover a study stage the study itself decides. Shorten the plant's anticipated_config lead so its window stays within the leading 2 delivery stage(s).
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=7].anticipated_config): thermal 7: commitments do not tile the leading 2 delivery stage(s) at coverage 1.0; study stage id(s) [0] are not covered exactly once. Write a commitment window (a committed 0 MW is explicit) for every leading delivery stage.
 ```
 
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=7].anticipated_config): thermal 7: commitments cover study stage id(s) [3] beyond the leading 2 calendar-derived delivery stage(s); a commitment window may not cover a study stage the study itself decides. Shorten the plant's anticipated_config lead so its window stays within the leading 2 delivery stage(s).
 ```
-constraint violation: [BusinessRuleViolation] initial_conditions.json (thermals[id=7].anticipated_config): Thermal 7: past_anticipated_commitments window [2026-08-15, 2026-09-15) straddles the study horizon end (2026-09-01); a single window may not cover both in-study and post-study delivery. Declare two windows split at the horizon instead: one ending at 2026-09-01 for the in-study coverage, one starting at 2026-09-01 for the post-study coverage.
+
+```text
+[BusinessRuleViolation] boundary_conditions.json (thermals[id=7].anticipated_config): thermal 7: commitments window [2026-08-15, 2026-09-15) straddles the study horizon end (2026-09-01); a single window may not cover both in-study and post-study delivery. Declare two windows split at the horizon instead: one ending at 2026-09-01 for the in-study coverage, one starting at 2026-09-01 for the post-study coverage.
 ```
 
 **Resolution:** Write a commitment window for every in-study delivery stage the
@@ -1463,20 +1622,20 @@ stage's end — is at or before the study start. See
 #### Undeclared `stage_id` in bound-override parquet
 
 **When it occurs:** A row in `constraints/{thermal,hydro,line,pumping,contract,hydro_unit_group}_bounds.parquet`
-whose `stage_id` is not a declared study stage (membership in the declared ids of
+or `constraints/penalty_overrides_bus_deficit.parquet` whose `stage_id` is not a declared study stage (membership in the declared ids of
 `stages.json`, which may be gapped or start at 1) is rejected at `novomodelo validate`
 as [`BusinessRuleViolation`](#businessruleviolation); a `constraints/ncs_bounds.parquet`
 row is rejected as [`InvalidReference`](#invalidreference) with
 `NcsBoundsRow[i] has invalid stage_id N (not a valid study stage)`. Rows in
-`constraints/generic_constraint_bounds.parquet` and
-`constraints/penalty_overrides_*.parquet` with an undeclared `stage_id` are
-**not** rejected and have no effect.
+`constraints/generic_constraint_bounds.parquet` and in the other four
+`constraints/penalty_overrides_*.parquet` files with an undeclared `stage_id`
+are **not** rejected and have no effect.
 
 **Fields:**
 
 | Field         | Description                                                                                                                                                                                  |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `description` | One `[BusinessRuleViolation] constraints/{family}_bounds.parquet (...): ...` line per rejected row for the six families, or one `[InvalidReference] constraints/ncs_bounds.parquet: NcsBoundsRow[i] has invalid stage_id N ...` line for NCS |
+| `description` | One `[BusinessRuleViolation] constraints/{family}_bounds.parquet (...): ...` line per rejected row for the six families, one `[BusinessRuleViolation] constraints/penalty_overrides_bus_deficit.parquet (...): ...` line per bus and undeclared stage, or one `[InvalidReference] constraints/ncs_bounds.parquet: NcsBoundsRow[i] has invalid stage_id N ...` line for NCS |
 
 **Example:**
 
@@ -1484,10 +1643,84 @@ row is rejected as [`InvalidReference`](#invalidreference) with
 error: [BusinessRuleViolation] constraints/hydro_bounds.parquet (hydro_id=0, stage_id=15): Hydro 0: hydro_bounds override names stage_id=15, which is not a declared study stage
 ```
 
+For `constraints/penalty_overrides_bus_deficit.parquet`:
+
+```text
+error: [BusinessRuleViolation] constraints/penalty_overrides_bus_deficit.parquet (bus_id=1, stage_id=7): Bus 1: penalty_overrides_bus_deficit override names stage_id=7, which is not a declared study stage
+```
+
 **Resolution:** Correct the `stage_id` value to match one of the declared stage
 IDs in `stages.json`. For a typo (e.g., `15` instead of `5`), fix the row; for a
 stale override referencing a removed stage, delete the row or update the stages
 declaration.
+
+#### Incomplete bus deficit override key
+
+**When it occurs:** The rows of `constraints/penalty_overrides_bus_deficit.parquet`
+that share a key `(bus_id, stage_id, block_id)` do not list each `segment_index`
+of the bus's curve exactly once: the key of a bus with `n` deficit segments (its
+`deficit_segments` in `system/buses.json`, or the `penalties.json` default) must
+list `0` to `n - 1`. A missing index, or one outside that range, is refused; a
+repeated index is reported as a [`DuplicateId`](#duplicateid). A key of a bus
+that `system/buses.json` does not declare is reported as an
+[`InvalidReference`](#invalidreference) and is not checked here.
+
+**Fields:**
+
+| Field         | Description |
+| ------------- | ----------- |
+| `description` | Contains a `[BusinessRuleViolation] constraints/penalty_overrides_bus_deficit.parquet (bus_id=<id>, stage_id=<s>): Bus <id>: penalty_overrides_bus_deficit curve at stage_id=<s>, <site> lists segment_index [<listed>] but bus <id> has <n> deficit segment(s) (valid range: 0..<n>, each exactly once)` line, one per key |
+
+`<site>` is `stage-wide` for rows without a `block_id` and `block_id=<b>`
+otherwise; `<listed>` is the key's distinct indices, comma-separated.
+
+**Example:**
+
+```text
+[BusinessRuleViolation] constraints/penalty_overrides_bus_deficit.parquet (bus_id=0, stage_id=1): Bus 0: penalty_overrides_bus_deficit curve at stage_id=1, stage-wide lists segment_index [0] but bus 0 has 2 deficit segment(s) (valid range: 0..2, each exactly once)
+```
+
+**Resolution:** Give each key one row per segment of the bus's curve, with
+`segment_index` from `0` to `n - 1`; see
+[`constraints/penalty_overrides_bus_deficit.parquet`](/en/reference/case-format/penalties/#constraintspenalty_overrides_bus_deficitparquet).
+
+#### Deprecated and current boundary files together
+
+**When it occurs:** `boundary_conditions.json` is in the case directory together
+with the deprecated `initial_conditions.json`, `post_study_stages.json`, or both. The two file
+sets describe the same boundary data, so validation refuses to choose between
+them. The message is reported on `boundary_conditions.json`; `{list}` is the
+deprecated file or files found, each in quotes, joined by ` and `.
+
+```text
+'boundary_conditions.json' is present together with the deprecated {list}; keep one set: 'boundary_conditions.json', or the deprecated 'initial_conditions.json' with an optional 'post_study_stages.json'
+```
+
+The line prints as `[BusinessRuleViolation] boundary_conditions.json: <message>`.
+
+**Resolution:** Keep one set. To keep `boundary_conditions.json`, delete the
+deprecated files. To keep the deprecated set, delete `boundary_conditions.json`.
+To move a deprecated set to the current format, see
+[Converting deprecated boundary files](/en/running/case-conversion/#converting-deprecated-boundary-files) and the
+[boundary conditions page](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson).
+
+#### Post-study calendar beside the deprecated boundary files
+
+**When it occurs:** `stages.json` declares a `post_study_*` list while the case
+reads its boundary data from the deprecated `initial_conditions.json` file set.
+That file set ignores the list, so validation refuses the case instead of
+dropping the list silently. The message is reported on `stages.json`.
+
+```text
+stages.json declares a post_study_* list, but the case reads its boundary data from the deprecated initial_conditions.json file set, which ignores it; move the boundary data to boundary_conditions.json or remove the list.
+```
+
+The line prints as `[BusinessRuleViolation] stages.json: <message>`.
+
+**Resolution:** Move the boundary data to `boundary_conditions.json`, or remove
+the `post_study_*` list from `stages.json`. To convert the case, see
+[Converting deprecated boundary files](/en/running/case-conversion/#converting-deprecated-boundary-files) and the
+[post-study calendars](/en/reference/case-format/stages/#post-study-calendars).
 
 #### Per-block generic-constraint references
 
@@ -1499,7 +1732,7 @@ in `constraints/generic_constraint_bounds.parquet`. An evaporation reference is 
 `hydro_useful_volume_final` term. With `K` the number of blocks the stage
 declares, the check rejects four conditions:
 
-- A block index of `K` or more in an evaporation or storage reference, on any
+- A block index of `K` or more in any term that takes a block argument, on any
   stage.
 - An evaporation reference to a block from 1 to `K - 1` on a
   [parallel stage](/en/reference/case-format/stages/#stagesjson) with `K > 1`.
@@ -1509,29 +1742,31 @@ declares, the check rejects four conditions:
 
 The rules are stated under
 [`hydro_evaporation` block references](/en/reference/generic-constraints/#hydro_evaporation-block-references).
+A block that a study stage does not have, read by a `bus_load_value` or
+`hydro_availability` data term, is refused when the study is set up instead; see
+[`GenericConstraintValidationError`](#genericconstraintvalidationerror).
 
 **Kind, file, entity:** `BusinessRuleViolation`,
 `constraints/generic_constraints.json`, and the entity `constraint[id=N]`, where
 `N` is the constraint's `id`.
 
-**Messages:** `novomodelo validate` prints one `error:` line per rejection. The five
-lines below show one message per template, in this order:
+**Messages:** `novomodelo validate` prints one `error:` line per rejection. The four
+lines below show one message per template, in this order, for a case whose stage 0
+is parallel and stage 1 chronological, each with two blocks:
 
-1. An evaporation block of `K` or more.
+1. A block of `K` or more, in any term.
 2. An evaporation block from 1 to `K - 1` on a parallel stage.
 3. An interior storage boundary on a parallel stage.
-4. A storage block of `K` or more.
-5. An evaporation reference with no block on a chronological stage.
+4. An evaporation reference with no block on a chronological stage.
 
 ```text
-error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=0]): Constraint "evap_out_of_range": per-block evaporation reference `hydro_evaporation(0, 5)` at stage 0 references block 5 which does not exist at stage 0 (K = 2)
+error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=0]): Constraint "evap_out_of_range": expression term `hydro_evaporation(0, 5)` references block 5 which does not exist at stage 0 (K = 2)
 error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=1]): Constraint "evap_parallel_block": per-block evaporation reference `hydro_evaporation(0, 1)` at stage 0 names block 1, past the stage-level evaporation, which requires chronological block mode (stage 0 is parallel with 2 blocks); use block 0 or no block
 error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=2]): Constraint "storage_interior": per-block storage reference `hydro_storage_final(0, 0)` at stage 0 resolves to an interior boundary, which requires chronological block mode (stage 0 is parallel with 2 blocks)
-error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=3]): Constraint "storage_out_of_range": per-block storage reference `hydro_storage_initial(0, 5)` at stage 0 references block 5 which does not exist at stage 0 (K = 2)
-error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=4]): Constraint "evap_chronological_bare": stage-level `hydro_evaporation(0)` at chronological stage 1 is ambiguous — evaporation is per-block there (K = 2); name a block, e.g. `hydro_evaporation(0, 0)`
+error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=3]): Constraint "evap_chronological_bare": stage-level `hydro_evaporation(0)` at chronological stage 1 is ambiguous — evaporation is per-block there (K = 2); name a block, e.g. `hydro_evaporation(0, 0)`
 ```
 
-Each per-block message quotes the whole term `accessor(hydro, block)`; the stage-level
+The first three messages quote the whole term with its block; the stage-level
 ambiguity message quotes `accessor(hydro)` and suggests a block term.
 
 **Resolution:** Name a block that exists on the stage: block indices run from 0
@@ -1547,7 +1782,7 @@ chronological stage requires a named block for evaporation, as in
 
 **When it occurs:** A generic constraint with a `hydro_outflow_volume`,
 `hydro_diversion_volume` or `pumping_volume` term is one stage-level row, so the
-check refuses three things in it:
+check refuses four things in it:
 
 - a term that is not a stage volume, `hydro_storage`, or a
   `hydro_storage_initial`, `hydro_storage_final`, `hydro_useful_volume_initial`
@@ -1556,22 +1791,25 @@ check refuses three things in it:
 - a `per_stage_block` parameter that a coefficient or a bound reads, directly or
   through `expression` parameters;
 - a row of the constraint in `constraints/generic_constraint_bounds.parquet`
-  with a `block_id`.
+  with a `block_id`;
+- a read of `hydro_availability`, or of `bus_load_value` without a block
+  argument, in a coefficient, a bound, the endpoint shift, the `active_when`
+  condition or an `if()`.
 
 The rules are stated under
 [Stage volumes](/en/reference/generic-constraints/#stage-volumes).
 
-**Kind, file, entity:** `BusinessRuleViolation`. A term or parameter refusal
-reports `constraints/generic_constraints.json` and the entity `constraint[id=N]`,
+**Kind, file, entity:** `BusinessRuleViolation`. A term, parameter or data-read
+refusal reports `constraints/generic_constraints.json` and the entity `constraint[id=N]`,
 where `N` is the constraint's `id`, whether or not the constraint has bounds
 rows. A bounds-row refusal reports
 `constraints/generic_constraint_bounds.parquet` and the entity
 `constraint_id=N, stage_id=S` of the row.
 
 **Messages:** `novomodelo validate` prints one `error:` line per refused term,
-parameter and bounds row. A term that a named expression brings in is quoted
+parameter, data read and bounds row. A term that a named expression brings in is quoted
 with `(from @name)` after it, naming each named expression whose own body
-writes the term. The three lines below show one refusal of each kind, in the order above.
+writes the term. The three lines below show one refusal of each of the first three kinds, in the order above.
 
 ```text
 error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=1]): Constraint "release_vs_flow": `hydro_turbined(1)` cannot appear beside a stage-volume term; such a constraint takes only stage volumes, hydro_storage, and hydro_storage_* or hydro_useful_volume_* without a block argument
@@ -1579,11 +1817,20 @@ error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[
 error: [BusinessRuleViolation] constraints/generic_constraint_bounds.parquet (constraint_id=3, stage_id=0): Constraint "diverted_cap": the bounds row at stage_id=0 has block_id=0; a constraint with a stage-volume term takes one row per stage with a null block_id
 ```
 
+A data read is refused on one line per distinct read, however many parts of
+the constraint read it; `<read>` is the read as written, such as
+`bus_load_value(3)` or `hydro_availability(1, 0)`:
+
+```text
+error: [BusinessRuleViolation] constraints/generic_constraints.json (constraint[id=<N>]): Constraint "<name>": `<read>` cannot appear beside a stage-volume term; such a constraint reads no hydro_availability and no bus_load_value without a block argument
+```
+
 **Resolution:** Keep a stage-volume constraint to stage volumes and stage-level
 storage: write a flow, generation or other per-block quantity as a constraint of
 its own, or as its stage volume where one exists; replace a `per_stage_block`
-parameter with a `per_stage` one; and set the `block_id` of each bounds row to
-null.
+parameter with a `per_stage` one; read a load at a named block
+(`bus_load_value(n, k)`) and leave `hydro_availability` out of the constraint;
+and set the `block_id` of each bounds row to null.
 
 #### Pumping station outside its endpoints' Operating windows
 
@@ -1755,7 +2002,7 @@ disabled on every study stage despite supplied autoregressive coefficients, a
 negative value in `scenarios/inflow_history.parquet`, a season with none of
 the samples the estimation fits from that file, a hydro-season with at least one, but fewer than
 `estimation.min_observations_per_season`, fully covered season occurrences in that
-file, an advisory on a hydro's declared `travel_time_hours`, a hard storage floor that rises above the floor the previous stage leaves, a precomputed FPHA plane that falls below 0 MW with no turbined flow and no spillage, an initial
+file, an advisory on a hydro's declared `travel_time_hours`, a hard storage floor that rises above the floor the previous stage leaves, a positive minimum outflow at a stage where the hydro is PreFilling, a precomputed FPHA plane that falls below 0 MW with no turbined flow and no spillage, an initial
 storage outside the storage bounds at the end of the hydro's first operating
 stage, a `tailrace_flow` declaration on a hydro that uses FPHA at no study stage, or, under a `lognormal_3p` inflow residual, a seasonal mean inflow at or
 below zero or the `none` inflow method. Each is reported as a warning.
@@ -1795,11 +2042,11 @@ and `stages.json` declares `season_definitions`. `{n}` counts the fully covered
 season occurrences the estimation fits from, inside or outside the study horizon;
 with `estimation.history_years` set, only those that start in its years.
 
-The initial-storage messages, reported on `initial_conditions.json` for the hydro:
+The initial-storage messages, reported on `boundary_conditions.json` for the hydro:
 
 ```text
-Hydro {id}: initial storage ({value}) lies below the minimum storage ({min}) at the end of stage {stage_id}, its first operating stage; that stage must reach it from its own inflow
-Hydro {id}: initial storage ({value}) lies above the maximum storage ({max}) at the end of stage {stage_id}, its first operating stage; that stage must release the excess
+Hydro {id}: initial storage (storage_hm3 = {value}) lies below the minimum storage ({min}) at the end of stage {stage_id}, its first operating stage; that stage must reach it from its own inflow
+Hydro {id}: initial storage (storage_hm3 = {value}) lies above the maximum storage ({max}) at the end of stage {stage_id}, its first operating stage; that stage must release the excess
 ```
 
 The first operating stage is the first study stage inside the hydro's
@@ -1815,6 +2062,14 @@ Minimum storage rises above the previous stage's floor at {} (hydro, stage) pair
 ```
 
 Each pair is written `Hydro {hydro_id} at stage {stage_id} ({floor} > {incoming})`. The pairs are sorted by hydro id, then stage id, and joined with `, `. The check runs under the `truncation`, `truncation_with_penalty` and `none` inflow methods and is silent under `penalty`. The hard floor is 0 for a filling hydro and at a PreFilling stage, and the stage's resolved `min_storage_hm3` otherwise. The stage that receives the initial storage is left to the initial-storage message.
+
+The minimum-outflow message, reported on `constraints/hydro_bounds.parquet` under rule `semantic.5a.73`:
+
+```text
+A minimum outflow has no effect before a hydro enters operation or starts filling, or after it leaves operation, at {} (hydro, stage) pair(s): {pairs}
+```
+
+Each pair is written `Hydro {hydro_id} at stage {stage_id} ({min_outflow})`, where `{min_outflow}` is the largest positive `min_outflow_m3s` the hydro's rows set at that stage, its stage-level and block rows together. The pairs are sorted by hydro id, then stage id, and joined with `, `. A pair is a stage where the hydro is PreFilling: before the filling start of a hydro with a `filling` configuration, and outside the commissioning window of any other hydro. There turbined flow and spillage are fixed at 0, both outflow rows are free and their slacks are fixed at 0, so the minimum adds no cost ([LP Formulation §7](/en/math/lp-formulation#7-outflow-constraints)). The `outflow.min_outflow_m3s` of `system/hydros.json` is not checked.
 
 The precomputed-plane message, reported on `system/fpha_hyperplanes.parquet` for the hydro:
 
@@ -1853,6 +2108,24 @@ inflow-lag warning, see
 for the initial-storage warning, check that the first operating stage can reach
 its storage bounds, or move the initial storage inside them; for the rising-floor warning, lower the rising floor, raise the previous stage's floor, or use the `penalty` inflow method (see [the complete-recourse precondition](/en/math/penalty-system#complete-recourse-precondition)); for the precomputed-plane warning, raise the flagged plane's `gamma_0` or `gamma_v` until `kappa`·`gamma_0` + `gamma_v`·v_min is at least 0 at the storage v_min the message prints, or fit the planes from geometry with `source: "computed"`; for the tailrace-flow warning, select FPHA for the hydro in `extensions/production_models.json` or remove `tailrace_flow` from the hydro; for a `lognormal_3p` warning, check the flagged seasonal means, or set an [`inflow_non_negativity`](/en/running/configuration/#modelinginflow_non_negativity) method other than `none`.
 Warnings of this type do not prevent the solver from running.
+
+#### Deprecated boundary files in use
+
+**When it occurs:** The case directory holds the deprecated `initial_conditions.json`, with or
+without the deprecated `post_study_stages.json`, and no `boundary_conditions.json`. The case
+reads its boundary data from the deprecated file set. The warning is reported
+on the deprecated `initial_conditions.json`; `novomodelo validate` prints it as a `warning:`
+line and exits `0`, and `novomodelo run` runs the case without printing it.
+
+```text
+the case reads its boundary conditions from the deprecated {legacy_files}; 'boundary_conditions.json' replaces them: move each plant's initial and post-study values into it, and any post-study calendar to `post_study_thermal_stages` or `post_study_water_stages` in 'stages.json'
+```
+
+`{legacy_files}` is the deprecated file or files found, each in quotes, joined by ` and `. The line prints as `warning: initial_conditions.json: <message>`.
+
+**Resolution:** Move the values as the message says; see
+[Converting deprecated boundary files](/en/running/case-conversion/#converting-deprecated-boundary-files) and the
+[boundary conditions page](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson).
 
 ---
 
@@ -2055,6 +2328,14 @@ setup begins. File label: `config.json`.
 
 ```text
 config.json: configuration validation error: gap stopping rule requires at least one of tolerance / relative_tolerance to be present
+```
+
+A `bound_stalling` rule with `iterations` `0`, or with a negative `tolerance`, is refused the same way, after the same
+`config.json: configuration validation error:` prefix:
+
+```text
+bound_stalling stopping rule requires iterations >= 1, got {iterations}
+bound_stalling stopping rule requires tolerance to be finite and >= 0, got {tolerance}
 ```
 
 #### Cut-selection configuration refusals
@@ -2274,7 +2555,7 @@ describes the `openings` key.
 
 **When it occurs:** Study construction fails on a case without `policy.boundary`: a scenario library (the
 forward `historical` scheme's included), an external-library check, a solver-profile check, the admission
-gate of the `gap` rule and of the `dynamic` selection method and `max_active_per_stage`, or the `lognormal_3p` gate of `modeling.inflow_residual.distribution`. File label: `scenarios/` for a stochastic-model error,
+gate of the `gap` rule and of the `dynamic` selection method and `max_active_per_stage`, the scenario count of a `replay` simulation selection, the `lognormal_3p` gate of `modeling.inflow_residual.distribution`, or a stage LP too large for the solver's 32-bit indices. File label: `scenarios/` for a stochastic-model error,
 `config.json` otherwise. On a case with `policy.boundary`, the same failures report
 [`BoundaryReconciliationError`](#boundaryreconciliationerror). `novomodelo validate` exits `1`.
 
@@ -2303,6 +2584,37 @@ Each conflict is one of:
 - `policy_graph.nodes[].scenario_id (node {node}, stage {stage})`.
 
 Set `distribution` to `"normal"`, or change the conflicting inputs.
+
+A `replay` [`simulation.selection`](/en/running/configuration/#simulationselection)
+takes its scenario count from the scenario libraries of the simulation
+classes, and is refused with one of:
+
+```text
+config.json: configuration validation error: simulation.selection.method = "replay" needs a simulation class with a `historical` or `external` scenario scheme, and none has one
+config.json: configuration validation error: simulation.selection.method = "replay" needs every class with a library to hold the same number of scenarios, found {sizes}
+config.json: configuration validation error: simulation.selection.method = "replay" resolved {count} scenarios, exceeding the u32 scenario count the engine addresses
+```
+
+The first is printed when no simulation class reads a `historical` or
+`external` library; the second when two libraries differ in size, with
+`{sizes}` listing each library as `{class} = {size}`, joined by `, `, where
+`{class}` is `inflow historical`, `inflow external`, `load external` or
+`ncs external`; the third when the library holds more scenarios than an
+unsigned 32-bit count. Set the simulation scheme of a class to `historical` or
+`external`, give the libraries the same number of members, or select
+`sampled`.
+
+A stage LP whose row index or nonzero count passes 2,147,483,647, the largest
+index the solver takes, is refused with:
+
+```text
+config.json: stage {stage_id} LP {dimension} {value} exceeds the solver's i32 index limit
+```
+
+`{dimension}` is `row index` or `nonzero count`, and `{value}` is the value
+that does not fit. `novomodelo run` prints the message without the
+`config.json: ` label, after `error:`, and exits `1`. Reduce the size of that
+stage's LP, for example its number of blocks.
 
 ---
 
@@ -2372,9 +2684,30 @@ generic constraint <id> '<name>': the upper bound resolves to the non-finite val
 parameter '<name>': expression resolves to the non-finite value <value> at stage <s>, block <b>
 ```
 
-The bound message names the lower or the upper bound; an `expression`
-parameter is checked whether or not a constraint reads it. A constant built from
+The bound message names the lower bound, the upper bound or the endpoint shift
+of an expression without a relational operator; an `expression` parameter is
+checked whether or not a constraint reads it. A constant built from
 numbers alone that divides by zero is refused at load instead; see
+[Generic-constraint expression rejected](#generic-constraint-expression-rejected).
+
+A **data term that setup cannot resolve** fails here as well
+([Scenario data and `if()`](/en/reference/generic-constraints/#scenario-data-and-if)):
+a `bus_load_value` that scales an LP variable, a load read of a bus without
+load, a load or capacity read at a block that a study stage does not have, and
+a plant capacity that cannot be summed. Each is refused with one of:
+
+```text
+generic constraint <id> '<name>': the coefficient of <variable> reads scenario data, which a row of fixed structure cannot hold
+generic constraint <id> '<name>' reads the load of bus <bus>, which has no load
+generic constraint <id> '<name>' reads the load at block <k>, which stage <s> does not have
+the capacity of hydro <h> reads block <k>, which stage <s> does not have
+hydro <h> has no unit group, so its availability at stage <s> has no capacity to sum
+hydro <h> has the non-finite availability <value> at stage <s>, block <b>
+```
+
+Here `<s>` is a stage id. A block read is checked against every study stage,
+whether or not the constraint is active there. A `hydro_availability` that
+scales an LP variable is refused at load instead; see
 [Generic-constraint expression rejected](#generic-constraint-expression-rejected).
 
 **Example:** A `seasonal` parameter whose only value is for season `5`, in a case with
@@ -2728,7 +3061,7 @@ A panic, an internal fault, prints its message on stderr and exits `101`. On two
 
 ### Solver failures
 
-A failure inside a training iteration ends training and exits with the code of its error: `3` for an LP or solver failure, `4` for a communication failure, `1` for a refusal. A run without `--quiet` first prints `Training failed after {n} iterations. Partial outputs written to {dir}; the partial policy is in {policy}.` on stderr, where `{policy}` is the policy directory with `.partial` appended: a failed run writes its partial policy beside `policy.path` and never replaces a checkpoint at `policy.path`. The run also logs `ERROR training failed after {n} iterations: {error}` on stderr, with `--quiet` as well. Under MPI, a process that fails first can abort the job before the root process prints these lines. The same LP failures in simulation exit `3`; see [Simulation failures](#simulation-failures).
+A failure inside a training iteration ends training and exits with the code of its error: `3` for an LP or solver failure, `4` for a communication failure, `1` for a refusal, such as a [non-finite generic-constraint value](#non-finite-generic-constraint-values). A run without `--quiet` first prints `Training failed after {n} iterations. Partial outputs written to {dir}; the partial policy is in {policy}.` on stderr, where `{policy}` is the policy directory with `.partial` appended: a failed run writes its partial policy beside `policy.path` and never replaces a checkpoint at `policy.path`. The run also logs `ERROR training failed after {n} iterations: {error}` on stderr, with `--quiet` as well. Under MPI, a process that fails first can abort the job before the root process prints these lines. The same LP failures in simulation exit `3`; see [Simulation failures](#simulation-failures).
 
 | Message                                                                                                                                                                                                                     | Exit code                          | When it occurs                                                                                                                                                                                                                            | Resolution                                                                                                                                                                                                |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2736,7 +3069,7 @@ A failure inside a training iteration ends training and exits with the code of i
 | `{solver_message}`                                                                                                                                                                                                          | `3`                                | A stage LP of a training iteration ends in a solver failure other than infeasibility; `{solver_message}` is one of the solver messages below, for example `LP is unbounded`.                                                              | Look up `{solver_message}` in the rows below.                                                                                                                                                             |
 | `LP is unbounded`                                                                                                                                                                                                           | `3`                                | The objective of the stage LP is unbounded below.                                                                                                                                                                                         | Look for a missing bound or a cost with the wrong sign in the case.                                                                                                                                       |
 | `numerical difficulty: {message}`                                                                                                                                                                                           | `3`                                | The solver reports numerical difficulties that persist through all its retries; `{message}` is the solver's description.                                                                                                                  | Report the case with the message.                                                                                                                                                                         |
-| `time limit exceeded after {seconds}s` or `iteration limit reached after {iterations} iterations`                                                                                                                           | `3`                                | A single LP solve ends at its time budget or at the solver's simplex iteration limit.                                                                                                                                                     | Report the case with the message.                                                                                                                                                                         |
+| `time limit exceeded after {seconds}s` or `iteration limit reached after {iterations} iterations`                                                                                                                           | `3`                                | A single LP solve ends with the solver's time-limit or simplex iteration-limit status.                                                                                                                                                    | Report the case with the message.                                                                                                                                                                         |
 | `internal solver error (code {code}): {message}` or `internal solver error: {message}`                                                                                                                                      | `3`                                | The solver fails in a way it cannot classify.                                                                                                                                                                                             | Report the case with the message.                                                                                                                                                                         |
 | `basis inconsistent: num_row={num_row}, total_basic={total_basic} (col_basic={col_basic}, row_basic={row_basic})` or `basis row count mismatch: lp_rows={lp_rows}, basis_rows={basis_rows}`                                 | `3`                                | The solver rejects a warm-start basis that does not fit the LP.                                                                                                                                                                           | Report the case with the message.                                                                                                                                                                         |
 | `non-uniform n_workers_local across MPI ranks: local={local}, min={min}, max={max}; all ranks must run with the same --threads value`                                                                                       | `1`                                | The MPI processes of one job started with different `--threads` values, and the backward pass of the first iteration detects it; `local` is the printing process's thread count, and `min` and `max` are the smallest and largest counts. | Start every process of the job with the same `--threads` value.                                                                                                                                           |
@@ -2753,19 +3086,53 @@ error: LP infeasible at stage 0, iteration 1, scenario 0
   -> run `novomodelo validate <CASE_DIR>` for a full diagnostic report
 ```
 
+When an infeasible stage LP, in training or in simulation, holds generic
+constraints whose slack is disabled, as in that case, the run also logs an
+`ERROR` line when the solve fails, before the lines above. It names every such
+constraint of the stage in ascending id order: the solver does not isolate the
+row at fault, so each one is a candidate. For constraint `0` at stage `0`:
+
+```text
+ERROR the infeasible stage LP holds generic constraints without slack: [0] stage=0 scenario=0 iteration=1 constraints=[0]
+```
+
 ### Simulation failures
 
-A stage-LP failure in simulation exits `3`, and every other simulation failure exits `4`.
+A stage-LP failure in simulation exits `3`, a sampler failure (`stochastic error: …`) and a [non-finite generic-constraint value](#non-finite-generic-constraint-values) exit `1`, and every other simulation failure exits `4`.
 
 | Message                                                                               | Exit code | When it occurs                                                                                                                                                                                                                                                                   | Resolution                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `LP infeasible at scenario {scenario_id}, stage {stage_id}: {solver_message}`         | `3`       | A stage LP of a simulation scenario has no feasible solution; `{solver_message}` reads `LP infeasible`.                                                                                                                                                                          | Check the constraint bounds at that stage, such as a generic constraint whose slack is disabled; `novomodelo validate` does not solve the stage LPs, so it can accept such a case. |
 | `solver error at scenario {scenario_id}, stage {stage_id}: {solver_message}`          | `3`       | A stage LP of a simulation scenario ends in a solver failure other than infeasibility; `{solver_message}` is one of the solver messages of [Solver failures](#solver-failures).                                                                                                  | Find the solver message in those rows.                                                                                                                                        |
-| `stochastic error: {detail}`                                                          | `4`       | The scenario sampler of the simulation cannot be built or fails to sample; `{detail}` is the stochastic model's message.                                                                                                                                                         | See [Stochastic failures during a run](#stochastic-failures-during-a-run).                                                                                                    |
+| `stochastic error: {detail}`                                                          | `1`       | The scenario sampler of the simulation cannot be built or fails to sample; `{detail}` is the stochastic model's message.                                                                                                                                                         | See [Stochastic failures during a run](#stochastic-failures-during-a-run).                                                                                                    |
 | `invalid simulation configuration: {detail}`                                          | `4`       | The simulation setup fails an internal consistency check.                                                                                                                                                                                                                        | Report the case with the message.                                                                                                                                             |
 | `simulation output channel closed unexpectedly` or `simulation drain thread panicked` | `4`       | The thread that writes the simulation results stops before the simulation ends.                                                                                                                                                                                                  | Report the case with the full output of the run.                                                                                                                              |
-| `simulation cost aggregation error: I/O error during simulation output: {message}`    | `4`       | The gather of the per-scenario costs across the MPI processes fails at the end of the simulation; `{message}` names the gather, `allgatherv(counts)` or `allgatherv(costs)`, and the communication error. This is a communication failure, not a filesystem error; it exits `4`. | See [Communication failures](#communication-failures).                                                                                                                        |
+| `simulation cost aggregation error: collective exchange across ranks failed during simulation aggregation: {e}` | `4` | The gather of the per-scenario costs across the MPI processes fails at the end of the simulation; `{e}` is the communication error, such as `collective operation 'allgatherv' failed with MPI error code {code}: {message}`. | See [Communication failures](#communication-failures). |
 | `a peer rank failed simulation; failing on every rank in lockstep`                    | `4`       | Another MPI process fails during the simulation, and this process stops with it.                                                                                                                                                                                                 | Read the error printed under the `rank {rank}:` line of the process that failed first.                                                                                        |
+
+### Non-finite generic-constraint values
+
+A generic constraint whose bound or `active_when` condition reads scenario data
+is evaluated at each solve
+([Scenario data and `if()`](/en/reference/generic-constraints/#scenario-data-and-if)).
+When a present bound side, or a side the condition compares, evaluates to a value
+that is not finite at a solve, as where a divisor reads a load or a capacity that
+is `0`, the run stops with exit `1`: it prints `error: {message}` followed by
+``-> run `novomodelo validate <CASE_DIR>` for a full diagnostic report``.
+`novomodelo validate` does not evaluate these values, so it can accept such a case.
+
+| Message | Exit code | When it occurs |
+| ------- | --------- | -------------- |
+| `generic constraint {constraint_id}: {location} evaluates to the non-finite value {value} at stage {stage}, block {block}, iteration {iteration}, scenario {scenario}` | `1` | A training solve; `{stage}` and `{scenario}` are 0-based positions and `{iteration}` is 1-based, `0` for the lower-bound solve. A run without `--quiet` first prints the `Training failed after …` line of [Solver failures](#solver-failures). |
+| `generic constraint {constraint_id}: {location} evaluates to the non-finite value {value} at scenario {scenario_id}, stage {stage_id}, block {block}` | `1` | A solve of the final simulation; `{stage_id}` is the stage id. |
+
+`{location}` is `the lower bound`, `the upper bound` or `the active_when condition`;
+for a condition, `{value}` is the first non-finite side it read. `{block}` is the
+0-based block of the row, `0` for a stage-level row.
+
+**Resolution:** Check the loads and capacities that the named constraint reads at
+that stage, block and scenario, and keep each divisor that reads them away from
+zero.
 
 ### Communication failures
 
@@ -2779,9 +3146,8 @@ A stage-LP failure in simulation exits `3`, and every other simulation failure e
 | `gather_basis_store: rank {rank} sent more than its {passes} rows at node {node}` or `gather_basis_store: rank {rank}'s basis payload at node {node} does not fit an i32 count` | `1` | Rank 0 cannot decode the stored LP bases it gathers from every process at a periodic checkpoint or at the end of training, or the bases one process holds for a node exceed an MPI count. The `novomodelo validate` hint after it does not apply. | Report the case with the message. |
 | `rank 0 signaled broadcast failure (length 0)`                                                                                                                                                                                                                                                                                                                                                                        | `4`       | Rank 0 fails while loading the case, before it broadcasts the study, so the other processes receive an empty broadcast; rank 0 exits with the code of its own error.                                                                                                                                                                               | Fix the error that rank 0 prints under its `rank 0:` line.                                                                                            |
 | `hydro model preprocessing error on non-root rank: {e}`                                                                                                                                                                                                                                                                                                                                                               | `4`       | A process other than rank 0 fails to prepare the hydro models, which it rebuilds from the case directory.                                                                                                                                                                                                                                          | Give every process read access to the same case directory, and read `{e}` for the cause.                                                              |
-| `opening tree differs across MPI ranks (fingerprints {min:#018x} to {max:#018x}); every rank must build the same opening tree from the broadcast inputs`                                                                                                                                                                                                                                                                      | `4`       | On two or more MPI processes, the digests of the opening tree that the ranks built differ after setup, so they would train against different trees; `{min}` and `{max}` are the smallest and the largest digest, each `0x` and 16 hexadecimal digits ([Opening tree across MPI ranks](/en/math/scenario-generation/#implementation-in-novomodelo)).   | Report the case with the message.                                                                                                                     |
-| `PAR model differs across MPI ranks (fingerprints {min:#018x} to {max:#018x}); every rank must build the same PAR model from the broadcast inputs` | `4` | On two or more MPI processes, the digests of the PAR model that the ranks built differ after setup, so they would compute inflows from different models; `{min}` and `{max}` are the smallest and the largest digest, each `0x` and 16 hexadecimal digits ([PAR model across MPI ranks](/en/math/par-inflow-model/#implementation-in-novomodelo)). | Report the case with the message. |
-| `{what} fingerprint exchange failed: {e}` | `4` | The exchange of the opening-tree or PAR-model digests across the MPI processes fails; `{what}` is `opening tree` or `PAR model`, and `{e}` is the communication error. | Read `{e}` for the failing operation. |
+| `{what} differs across MPI ranks (fingerprints {min:#018x} to {max:#018x}); every rank must build the same {what} from the same inputs` | `4` | On two or more MPI processes, the digests of one of the artifacts that setup builds differ across the ranks, so they would train against different inputs. The ranks exchange the digests of eight artifacts in one collective, and `{what}` names the first that differs, in this order: `opening tree`, `PAR model`, `hydro model set`, `load model`, `non-controllable source model`, `training historical inflow library`, `simulation historical inflow library` and `stage LP template set`. `{min}` and `{max}` are the smallest and the largest digest, each `0x` and 16 hexadecimal digits ([Opening tree across MPI ranks](/en/math/scenario-generation/#implementation-in-novomodelo), [PAR model across MPI ranks](/en/math/par-inflow-model/#implementation-in-novomodelo)). | Start every process with the same novomodelo binary and the same case directory; when they already match, report the case with the message. |
+| `rank fingerprint exchange failed: {e}` | `4` | The exchange of the setup digests across the MPI processes fails; `{e}` is the communication error. | Read `{e}` for the failing operation. |
 | `enumerated training at world >= 2 requires a graph with no interior branching (a deterministic trunk + terminal fan): node {node_id} is a non-leaf node not shared by every root→leaf path — the enumerated forward's per-rank state exchange is elided for it, so the replicated backward would cut against a zeroed incoming state on any rank that never visits it, pending the interior-node state-exchange fix` | `1`       | Enumerated training (`training.selection.method` `"enumerated"`) runs on two or more MPI processes over a policy graph with an interior branching node; the message has no prefix and is followed by ``-> run `novomodelo validate <CASE_DIR>` for a full diagnostic report``, although `novomodelo validate` does not check this and exits `0` on the case. | Keep all branching at the last stage, run on one process, or use sampled selection.                                                                   |
 
 Requesting the MPI backend from a binary built without MPI support prints:
@@ -2805,10 +3171,11 @@ A filesystem failure while writing the policy checkpoint or the training and sim
 | `I/O error in {path}: {source}` | `2` | A stale output in `--output`, such as a `_SUCCESS` marker, cannot be removed before training starts; `{path}` is the entry. | Make the entry removable, or point `--output` at a directory without it. |
 | `failed to write hydro model summary: {e}`, `failed to write provenance report: {e}` or `failed to write scaling report: {e}` | `4`       | One of the `training/` files that `novomodelo run` writes before training starts cannot be written; `{e}` is the writer's message, for example `I/O error accessing {path}: {source}`.                                    | Point `--output` at a directory the process can create and write.                                 |
 | `rank 0 pre-training export failed; failing on every rank in lockstep`                                                        | `4`       | On MPI, rank 0 fails one of those writes or removals, and every other process prints this message.                                                                                                                               | Fix the error that rank 0 prints under its `rank 0:` line.                                        |
+| `failed to write boundary reconciliation: {e}`                                                                                | `4`       | `training/boundary_reconciliation.json` cannot be written after the boundary policy is reconciled, before training starts; `{e}` is the writer's message. The Python bindings raise `CaseIoError` with the message `output write error: failed to write boundary reconciliation: {e}`. | Point `--output` at a directory the process can create and write.                                 |
 | `serialization error for entity {entity}: {message}`                                                                          | `4`       | Encoding an output table fails for the named entity collection, or a policy checkpoint write refuses its payloads before anything is written: `{entity}` is then `policy_checkpoint_structure`, `policy_checkpoint_dates` or `policy_checkpoint_size`, and `{message}` names the file and the rule it breaks ([Checkpoint Directory Contents](/en/running/policy-management/#checkpoint-directory-contents)).                                                                                                                                                      | Report the case with the message.                                                                 |
 | `manifest error for {manifest_type}: {message}`                                                                               | `4`       | Building an output manifest fails.                                                                                                                                                                                   | Report the case with the message.                                                                 |
 | `ERROR simulation write error: {e}`                                                                                           | `0`       | The results of one simulation scenario cannot be written. The run continues and exits `0`, and `scenarios.failed` in `simulation/metadata.json` counts the failed scenarios.                                         | Fix the cause named in `{e}`, rerun the simulation, and check `scenarios.failed` after every run. |
 
 ### Stochastic failures during a run
 
-A stochastic-model refusal raised while the study is set up exits `1` in both commands; [`StochasticPreparationError`](#stochasticpreparationerror) quotes it. The simulation sampler's `stochastic error: …` exits `4` ([Simulation failures](#simulation-failures)).
+A stochastic-model refusal raised while the study is set up exits `1` in both commands; [`StochasticPreparationError`](#stochasticpreparationerror) quotes it. The simulation sampler's `stochastic error: …` exits `1` as well ([Simulation failures](#simulation-failures)).

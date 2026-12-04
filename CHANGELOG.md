@@ -10,6 +10,29 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-04
+
+### Changed
+
+- O MCP pareia com o novomodelo 0.23.0 e o novomodelo-bridge 0.23.0. As docs embutidas
+  são as da 0.23.0; as páginas `changelog/novomodelo` e `changelog/novomodelo-bridge`
+  trazem a seção da 0.23.0.
+- **Para quem atualiza da 0.22:** `uv tool upgrade novomodelo-mcp`, fechar e abrir o
+  cliente e atualizar o executável `novomodelo` para a 0.23: peça ao agente "instale o
+  executável do novomodelo", como o aviso de versão indica. Os resultados mudam: converta
+  de novo os casos NEWAVE e DECOMP e rode-os com a 0.23. O caso convertido traz
+  `boundary_conditions.json` e as listas de pós-estudo do `stages.json` no lugar de
+  `initial_conditions.json` e `post_study_stages.json`, e o `bridge_compare_newave`, o
+  `bridge_compare_decomp` e o `bridge_dashboard` leem saídas da 0.23: rode de novo com a
+  0.23 um caso resolvido com a 0.22 antes de comparar.
+
+### Removed
+
+- Sem o executável `novomodelo`, o `schema_get` e o `deck_edit_json` não acham mais os
+  schemas de `initial_conditions.json` e `post_study_stages.json`, que as docs da 0.23
+  deixaram de publicar; o de `boundary_conditions.json` entra no lugar. Com o executável,
+  o `novomodelo schema export` ainda exporta os dois.
+
 ## [0.22.0] - 2026-11-26
 
 ### Added

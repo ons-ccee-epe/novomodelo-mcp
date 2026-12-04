@@ -137,7 +137,7 @@ Each cost has a case-level default and may be overridden per entity and per stag
 
 ### Piecewise Deficit
 
-Deficit is priced piecewise linearly. Each segment covers a depth of unmet load at its own cost, the costs rise from segment to segment, and the last segment is unbounded, so the load balance always has a solution. Segments may be overridden per bus but not per stage.
+Deficit is priced piecewise linearly. Each segment covers a depth of unmet load at its own cost, the costs rise from segment to segment, and the last segment is unbounded, so the load balance always has a solution. A bus may carry its own segments, and their depths may vary by stage and by block; the cost of each segment is the bus's at every stage and block.
 
 ## 4. Constraint Violation Coverage
 
@@ -242,7 +242,7 @@ Filling is governed by a **minimum accumulation rate** rather than a single end-
 
 - **No generation**: turbined flow and generation are $0$ (hard constraint — turbines not installed/operational, so the plant is excluded from the production-function constraints); the plant's turbined-flow and generation minima are dropped while it fills, since it cannot produce ([Plant Minimum and Maximum](/en/math/lp-formulation#plant-minimum-and-maximum))
 - **Outflow via spillage only**: the turbines and the diversion are pinned to zero while the plant fills, so it releases water only by spilling; spillage is a free decision within its bounds, whatever the storage level.
-- **Min outflow requirement**: a minimum outflow is met through spillage; when the reservoir cannot release enough water, the outflow-below slack absorbs the shortfall at its penalty.
+- **Min outflow requirement**: a minimum outflow is met through spillage; when the reservoir cannot release enough water, the outflow-below slack absorbs the shortfall at its penalty. Before the filling starts, while the plant is PreFilling, both outflow rows are free and the minimum adds no cost ([LP Formulation §7](/en/math/lp-formulation#7-outflow-constraints)).
 - **Natural inflow flows freely**: incremental inflow and upstream cascade releases enter the reservoir through the ordinary water balance — there is no retention or impound cap that diverts inflow to storage. Whatever nature provides is what fills the reservoir.
 - **Storage floor is the fill schedule**: the dead volume $\underline{V}_h$ does **not** apply as a bound during filling — storage may sit anywhere in $[0, \bar{V}_h]$. The active floor is the per-stage soft target below.
 
@@ -328,7 +328,7 @@ plant is documented in the
 the directional-cost fallback is described under
 [Directional evaporation and withdrawal costs](#directional-evaporation-and-withdrawal-costs).
 
-### Bus `deficit_segments` — Two-Tier Resolution
+### Bus `deficit_segments` — Curve and Depth Overrides
 
 Deficit is priced through a piecewise-linear cost curve rather than a single
 flat value. Each segment is a `{ depth_mw, cost }` pair; segments are
@@ -344,16 +344,23 @@ cumulative — the first `depth_mw` MW of unmet demand cost the first segment's
 
 The last segment is unbounded, so the load balance always has a solution
 whatever the shortfall. The field rules (a non-empty list, positive and strictly
-increasing costs, and a last `depth_mw` of `null`) are under
+increasing costs, a finite `depth_mw` of `0` or more on every segment but the
+last, and a last `depth_mw` of `null`) are under
 [`penalties.json`](/en/reference/case-format/penalties/#penaltiesjson) and
 [`system/buses.json`](/en/reference/case-format/system/#systembusesjson).
 
-`deficit_segments` resolves from exactly two sources and does **not** support
-stage-level overrides:
+The curve of a bus resolves from exactly two sources:
 
 1. **Bus-level override** — the `deficit_segments` array on the bus object in
    `system/buses.json`.
 2. **Global default** — the `bus.deficit_segments` array in `penalties.json`.
+
+The depths of that curve may then be set per stage, or per block, in
+`constraints/penalty_overrides_bus_deficit.parquet`. At a block, the rows set for
+that block apply; without them, the stage-wide rows of the stage apply; without
+either, the curve applies as declared. The file carries depths only, so every
+segment keeps the cost of the curve, and the rows of one stage or block list
+every segment of the curve (see the Inputs & Outputs tab).
 
 `excess_cost` resolves through a different pair of tiers: there is no
 bus-level `excess_cost` override, but the global default may be refined per
@@ -381,7 +388,7 @@ tiers differ per field, so this is a lookup table, not a single uniform rule:
 
 | Penalty field                                | Stage-level override                          | Entity-level override                                                          | Global default                                              |
 | ----------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `bus.deficit_segments`                          | not supported                                     | `buses[].deficit_segments`                                                          | `penalties.json` → `bus.deficit_segments`                     |
+| `bus.deficit_segments`                          | `penalty_overrides_bus_deficit.parquet` (depths only, per stage or block) | `buses[].deficit_segments`                                                          | `penalties.json` → `bus.deficit_segments`                     |
 | `bus.excess_cost`                                | `penalty_overrides_bus.parquet`                   | not supported                                                                       | `penalties.json` → `bus.excess_cost`                          |
 | `line.exchange_cost`                             | `penalty_overrides_line.parquet`                  | `lines[].exchange_cost`                                                             | `penalties.json` → `line.exchange_cost`                       |
 | `hydro.*`                       | `penalty_overrides_hydro.parquet`        | `hydros[].penalties` — see the [System Element Modeling Overview](/en/math/system-elements#implementation-in-novomodelo) Configure tab | `penalties.json` → `hydro.*`                                  |
@@ -427,13 +434,16 @@ defaults only; no slack is priced at a symmetric cost.
 | `storage`                  | `min_storage_hm3`; `0` for a filling hydro in every phase and for a hydro outside its commissioning window | `max_storage_hm3`; while the hydro is PreFilling, never below its own `reservoir.max_storage_hm3` | Hard (soft for a filling hydro once operating) | Spillage     |
 | `turbined_flow`            | `0`; the `min_turbined_m3s` minimum, summed over a (hydro, bus) cell's unit groups, is a soft row, plus a soft plant-total row where the plant's own `min_turbined_m3s` exceeds that sum; both are dropped where the plant cannot produce ([Plant Minimum and Maximum](/en/math/lp-formulation#plant-minimum-and-maximum)) | `max_turbined_m3s`, also on the plant's total where it is below the cells' summed capacities | With penalty, when that minimum is `> 0`       | Hard         |
 | `spillage`                 | `min_spillage_m3s` (default `0`)                                                                           | `max_spillage_m3s` (default unbounded) | Hard                                           | Hard         |
-| `outflow`                  | `min_outflow_m3s`                                                                                          | `max_outflow_m3s` (optional) | With penalty, when that minimum is `> 0`       | With penalty, when that maximum is set |
+| `outflow`                  | `min_outflow_m3s`; none while the hydro is PreFilling | `max_outflow_m3s` (optional); none while the hydro is PreFilling | With penalty, when that minimum is `> 0`       | With penalty, when that maximum is set |
 | `generation`               | `0`; the `min_generation_mw` minimum, summed over a (hydro, bus) cell's unit groups, is a soft row, plus a soft plant-total row where the plant's own `min_generation_mw` exceeds that sum; both are dropped where the plant cannot produce ([Plant Minimum and Maximum](/en/math/lp-formulation#plant-minimum-and-maximum)) | `max_generation_mw`, also on the plant's total where it is below the cells' summed capacities | With penalty, when that minimum is `> 0`       | Hard         |
 | `evaporation`              | minus the per-stage bound of [Signed Net Evaporation](#signed-net-evaporation)                             | plus that bound        | With penalty                                   | With penalty |
 | `withdrawal` (stage-level) | `water_withdrawal_m3s`                                                                                     | `water_withdrawal_m3s` | With penalty                                   | With penalty |
 
 The spillage bounds come from `constraints/hydro_bounds.parquet`; a PreFilling
-hydro's spillage is fixed at `0`.
+hydro's spillage is fixed at `0`, and its outflow rows are free with both
+outflow slacks fixed at `0`. A positive `min_outflow_m3s` row of
+`constraints/hydro_bounds.parquet` at such a stage is reported as a
+[`ModelQuality`](/en/reference/error-codes/#modelquality) warning.
 
 :::note[Generation bounds]
 The user explicitly sets `min_generation_mw` and `max_generation_mw`. These are
@@ -526,14 +536,14 @@ Two rules reject the case as a `BusinessRuleViolation` error (see
   stage's minimum accumulation rate must reach `min_storage_hm3` less the seed
   storage. The rate is the `filling_min_rate_m3s` of the stage's `hydro_bounds`
   row when it has one, else the plant's `filling_min_rate_m3s`; the seed is the
-  hydro's `filling_storage` entry in `initial_conditions.json`, or 0 when it has
+  hydro's `storage_hm3` in `boundary_conditions.json`, or 0 when it has
   none. The case is rejected on `system/hydros.json` when the sum falls short by
   more than a relative tolerance of `1e-9`, applied to the larger of |`min_storage_hm3` − seed| and 1 hm³. The message reads
   `Hydro {…}: filling schedule is insufficient to reach the dead volume before stage {…}; cumulative minimum-rate capacity over stages [{…}, {…}) is {…} hm3 but {…} hm3 (min_storage {…} - seed {…}) is required`.
   To fix it, raise the plant's `filling_min_rate_m3s` (or a stage's
   `hydro_bounds` rate), start filling at an earlier stage, move
-  `entry_stage_id` later, or declare a larger `filling_storage` seed in
-  `initial_conditions.json`.
+  `entry_stage_id` later, or declare a larger `storage_hm3` seed in
+  `boundary_conditions.json`.
 
 Setting `turbined_cost` above `spillage_cost` is advised for every hydro and is
 not checked.
@@ -550,7 +560,8 @@ is owned by the [Case Format](/en/reference/case-format/) and [Output Format](/e
 | File                                        | Role                                                                                                                                                                    |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `penalties.json`                             | Case-wide penalty defaults — required in every case; the four sections (`bus`, `line`, `hydro`, `non_controllable_source`) are listed under [`penalties.json`](/en/reference/case-format/penalties/#penaltiesjson) in Case Format; the Configure tab covers the example, the resolution cascade and the load-time checks. |
-| `constraints/penalty_overrides_bus.parquet`  | Sparse per-`(bus_id, stage_id)` override of `excess_cost`. Deficit segments are not stage-varying, so they have no row here.                                          |
+| `constraints/penalty_overrides_bus.parquet`  | Sparse per-`(bus_id, stage_id)` override of `excess_cost`. |
+| `constraints/penalty_overrides_bus_deficit.parquet` | Per-`(bus_id, stage_id)`, optionally per-block, depths of a bus's deficit segments: the rows of one stage or block list every segment of the bus's curve, and the segments keep the curve's costs. |
 | `constraints/penalty_overrides_line.parquet` | Sparse per-`(line_id, stage_id)` override of `exchange_cost`.                                                                                                          |
 | `constraints/penalty_overrides_hydro.parquet` | Sparse per-`(hydro_id, stage_id)` override of the hydro penalty fields — a **superset** of the entity-level `penalties` block: every symmetric cost of the entity-level `penalties` block, `inflow_nonnegativity_cost` included, **plus** the four directional variants (water-withdrawal above/below, evaporation above/below) that the entity `penalties` block does not accept. Every column is optional and sparse. |
 | `constraints/penalty_overrides_ncs.parquet`  | Sparse per-`(ncs_id, stage_id)` override of `curtailment_cost`.                                                                                                        |
@@ -562,7 +573,9 @@ All penalty-override parquet files use **sparse storage**: only rows for
 `(entity_id, stage_id)` pairs where a cost differs from the entity-level or
 global default are required, and every value present must be finite and
 strictly positive, except `turbined_cost` and `curtailment_cost`, which may be
-`0`.
+`0`. In `constraints/penalty_overrides_bus_deficit.parquet` a bus, stage or block
+with no rows keeps the curve of the bus, and the depths present are finite and
+`>= 0`, with `null` on the last segment.
 
 ### Outputs
 

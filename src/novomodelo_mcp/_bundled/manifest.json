@@ -1,13 +1,14 @@
 {
- "docs_versao": "0.22.0",
- "docs_commit": "6fcee0c9e49940fec1ceb5f32020e93ca0c3cdc3",
- "gerado_em": "2026-11-25T01:53:20Z",
+ "docs_versao": "0.23.0",
+ "docs_commit": "ed44be3d090dcf52c5609bbef915aec2cc02e735",
+ "gerado_em": "2026-12-04T12:10:15Z",
  "paginas": 86,
- "secoes": 1415,
+ "secoes": 1468,
  "changelogs": {
   "novomodelo": {
-   "commit": "0b0b715c6ce1d71c6712d2d2da86905a2a0c0d35",
+   "commit": "42c5aa3ee7cdb76c9b6a86043f2e8afde3fc151b",
    "versoes": [
+    "0.23.0",
     "0.22.0",
     "0.21.0",
     "0.20.0",
@@ -18,8 +19,9 @@
    ]
   },
   "novomodelo-bridge": {
-   "commit": "42b573b1e38d766b28aabe375b5f1dd728af8583",
+   "commit": "dc669703a0acc1ee6aaee8397ca116e1c7cccfe2",
    "versoes": [
+    "0.23.0",
     "0.22.1",
     "0.22.0",
     "0.21.0",

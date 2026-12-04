@@ -43,7 +43,7 @@ ignoradas = { "--help" = "ajuda" }
 # ── novomodelo-bridge (CLI) ───────────────────────────────────────────────────
 
 [bridge]
-ignorados = { "export dessem" = "exportação da FCF para o DESSEM, nova na 0.19; sem tool nesta versão" }
+ignorados = { "export dessem" = "exportação da FCF para o DESSEM, nova na 0.19; sem tool nesta versão", "compare novomodelo" = "compara duas rodadas do novomodelo, nova na 0.23; sem tool nesta versão" }
 
 [bridge.raiz]
 expostas = ["--version"]
@@ -52,7 +52,7 @@ ignoradas = { "--install-completion" = "instala completion de shell na máquina"
 [bridge."check newave"]
 tool = "bridge_check_newave"
 expostas = ["--json", "--no-color"]
-ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--help" = "ajuda" }
+ignoradas = { "--study-months" = "horizonte NEWAVE encurtado, novo na 0.23; sem parâmetro na tool nesta versão", "--post-study-months" = "pós-estudo NEWAVE, novo na 0.23; sem parâmetro na tool nesta versão", "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--help" = "ajuda" }
 
 [bridge."check decomp"]
 tool = "bridge_check_decomp"
@@ -62,7 +62,7 @@ ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnós
 [bridge."convert newave"]
 tool = "bridge_convert_newave"
 expostas = ["--json", "--no-color", "--validate", "--force", "--dry-run"]
-ignoradas = { "--diagnostics-json" = "o envelope --json já traz os diagnósticos", "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--json-float-digits" = "o padrão mantém o caso válido; com poucos dígitos o novomodelo recusa o caso", "--help" = "ajuda" }
+ignoradas = { "--study-months" = "horizonte NEWAVE encurtado, novo na 0.23; sem parâmetro na tool nesta versão", "--post-study-months" = "pós-estudo NEWAVE, novo na 0.23; sem parâmetro na tool nesta versão", "--diagnostics-json" = "o envelope --json já traz os diagnósticos", "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--json-float-digits" = "o padrão mantém o caso válido; com poucos dígitos o novomodelo recusa o caso", "--help" = "ajuda" }
 assimetria = "sem --no-fcf: o convert newave do bridge não tem essa opção (só o convert decomp)"
 
 [bridge."convert decomp"]
