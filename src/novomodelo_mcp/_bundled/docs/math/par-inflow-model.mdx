@@ -909,7 +909,7 @@ pooled profile (methodology §6.1).
 | ----------------------------------------------------------- | -------------------------------------------------------------------- | ---- |
 | Smoke-test the LP without stochasticity                     | _(no scenarios files)_                                                | 1    |
 | Deterministic seasonal levels, no autoregression             | `inflow_seasonal_stats.parquet`                                       | 2    |
-| Fully user-specified PAR(p) without a history file           | `inflow_seasonal_stats.parquet`, `inflow_ar_coefficients.parquet`, and, for an AR order above 0, `recent_observations` covering the lag slots | 3    |
+| Fully user-specified PAR(p) without a history file           | `inflow_seasonal_stats.parquet`, `inflow_ar_coefficients.parquet`, and, for an AR order above 0, `recent_inflows` covering the lag slots | 3    |
 | Hands-off: fit everything from raw observations              | `inflow_history.parquet`                                              | 4    |
 | Fit stats from history, override the AR structure            | `inflow_history.parquet`, `inflow_ar_coefficients.parquet`            | 5    |
 | Override the levels (mean/std) but let Novomodelo fit the AR       | `inflow_history.parquet`, `inflow_seasonal_stats.parquet`             | 6    |
@@ -927,14 +927,14 @@ in this file when estimation is active. The columns, window rules and roles of
 the file are in
 [`scenarios/inflow_history.parquet`](/en/reference/case-format/scenarios/#scenariosinflow_historyparquet).
 
-### Lag and accumulator seeding — `recent_observations`
+### Lag and accumulator seeding — `recent_inflows`
 
 Independently of which estimation path (if any) `inflow_history.parquet`
 drives, its windowed record is the seed for the opening study stage's PAR lag
-slots and mid-period inflow accumulator. `initial_conditions.json`'s optional
-`recent_observations` array conditions that seed: entries carry the same
-`hydro_id` / `start_date` / `end_date` / `value_m3s` shape as
-`inflow_history.parquet` and shadow it **day-wise** wherever the two overlap
+slots and mid-period inflow accumulator. The optional `recent_inflows` array of each
+hydro in [`boundary_conditions.json`](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson)
+conditions that seed: entries carry the same `start_date` / `end_date` / `value_m3s`
+shape as `inflow_history.parquet` (the hydro is the enclosing `hydros[]` entry) and shadow it **day-wise** wherever the two overlap
 (the two series are never blended). `value_m3s` accepts negative values in
 both files: the quantity is incremental inflow, so a negative window is real
 hydrology (see [Inflow Non-Negativity Solution Methods](/en/math/inflow-nonnegativity)).
@@ -1032,7 +1032,7 @@ is owned by the [Case Format](/en/reference/case-format/) and [Output Format](/e
 | `scenarios/inflow_ar_coefficients.parquet` | User-supplied or fitted standardized AR coefficients, one row per (hydro, stage, lag) — schema `[hydro_id, stage_id, lag, coefficient]`. The AR order is derived from the row count, not stored explicitly. |
 | `scenarios/inflow_annual_component.parquet` | Optional user-supplied PAR(p)-A annual triple (coefficient, mean, std of the rolling 12-month average). Honored only on the pass-through paths — the estimation paths overwrite it with fitted values (see the Configure tab). |
 | `scenarios/correlation.json` | Named spatial-correlation profiles and optional stage schedule. Wins over estimated or identity correlation on every inflow-source path when present. |
-| `initial_conditions.json` (`recent_observations` rows) | Conditioning layer over the windowed `inflow_history` record: observed inflow for partial periods before the study start, shadowing `inflow_history` day-wise wherever the two overlap. Feeds the derived inflow-lag seed consumed by the opening study stages' lag terms and mid-period accumulator (methodology §2.5, and the Configure tab). |
+| [`boundary_conditions.json`](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson) (`hydros[].recent_inflows`) | Conditioning layer over the windowed `inflow_history` record: observed inflow for partial periods before the study start, shadowing `inflow_history` day-wise wherever the two overlap. Feeds the derived inflow-lag seed consumed by the opening study stages' lag terms and mid-period accumulator (methodology §2.5, and the Configure tab). |
 
 `scenarios/inflow_history.parquet` has four roles:
 
@@ -1103,7 +1103,7 @@ Rules Novomodelo enforces (or that silently mis-scale the model if broken):
 - **The lags advance only under `season_definitions`.** A per-stage
   `season_id` satisfies the rule above, but without `season_definitions` no
   stage completes a lag period and the derived inflow-lag seed is all zero,
-  whatever `inflow_history` and `recent_observations` hold: the load succeeds
+  whatever `inflow_history` and `recent_inflows` hold: the load succeeds
   (with a warning that the initial inflow lags seed to 0), and every stage
   receives those zero lags.
 
@@ -1249,10 +1249,10 @@ computed-FPHA fitting pipeline described in
 
 ### PAR model across MPI ranks
 
-On two or more MPI processes, `novomodelo run` checks after setup that every rank built the same PAR model. Each rank hashes its model with 64-bit FNV-1a over the stage count, the hydro count, the largest AR order, each hydro's AR order and whether it carries an annual component, and the bit pattern of every value of its deterministic-base, innovation-standard-deviation and AR-coefficient tables, and the ranks exchange the smallest and the largest digest. When the two differ, the run stops with exit `4` before training ([Communication failures](/en/reference/error-codes/#communication-failures)):
+On two or more MPI processes, `novomodelo run` checks after setup that every rank built the same PAR model. Each rank hashes its model with 64-bit FNV-1a over the stage count, the hydro count, the lag-state depth (the largest AR order, raised to 12 when any hydro carries an annual component), each hydro's AR order and whether it carries an annual component, and the bit pattern of every value of its deterministic-base, innovation-standard-deviation and AR-coefficient tables. The ranks exchange the smallest and the largest digest of the model, together with those of the opening tree and the other artifacts that setup builds, in one collective. When the two digests of the model differ and the opening trees agree, the run stops with exit `4` before training ([Communication failures](/en/reference/error-codes/#communication-failures)):
 
 ```text
-PAR model differs across MPI ranks (fingerprints {min:#018x} to {max:#018x}); every rank must build the same PAR model from the broadcast inputs
+PAR model differs across MPI ranks (fingerprints {min:#018x} to {max:#018x}); every rank must build the same PAR model from the same inputs
 ```
 
 ## Cross-References

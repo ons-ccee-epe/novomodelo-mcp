@@ -12,7 +12,11 @@ from novomodelo_mcp.config import load_settings
 from novomodelo_mcp.tools import post_run as post_run_mod
 from novomodelo_mcp.tools.post_run import FormatoCompare, register_post_run
 
-TOOLS = {"bridge_compare_newave": "newave_dir", "bridge_compare_decomp": "decomp_dir"}
+TOOLS = {
+    "bridge_compare_newave": ("newave_dir", "output_dir"),
+    "bridge_compare_decomp": ("decomp_dir", "output_dir"),
+    "bridge_compare_novomodelo": ("baseline_output", "candidate_output"),
+}
 FORMATOS = ["console", "html", "csv", "parquet", "json", "all"]
 
 
@@ -40,7 +44,8 @@ def test_schema_publicado_lista_os_formatos(monkeypatch):
 @pytest.mark.parametrize("tool", TOOLS)
 def test_formato_fora_da_lista_e_erro_de_tool_sem_chamar_o_bridge(monkeypatch, tool):
     mcp, calls = _server(monkeypatch)
-    args = {TOOLS[tool]: "/tmp/src", "output_dir": "/tmp/out"}
+    first, second = TOOLS[tool]
+    args = {first: "/tmp/src", second: "/tmp/out"}
 
     async def _session():
         async with create_connected_server_and_client_session(mcp._mcp_server) as client:

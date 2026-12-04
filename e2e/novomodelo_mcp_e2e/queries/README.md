@@ -150,7 +150,7 @@ O framework abrange as tools MCP do novomodelo:
 |-------|-------|
 | **Bridge Check** | `bridge_check_newave`, `bridge_check_decomp` |
 | **Bridge Convert** | `bridge_convert_newave`, `bridge_convert_decomp` |
-| **Bridge Compare** | `bridge_compare_newave`, `bridge_compare_decomp` |
+| **Bridge Compare** | `bridge_compare_newave`, `bridge_compare_decomp`, `bridge_compare_novomodelo` |
 | **Bridge** | `bridge_dashboard` |
 | **Case** | `case_validate`, `case_summary`, `case_init` |
 | **Deck** | `deck_list`, `deck_read_parquet`, `deck_describe_parquet`, `deck_edit_parquet`, `deck_read_json`, `deck_edit_json`, `deck_sql` |

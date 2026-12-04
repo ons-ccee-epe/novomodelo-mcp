@@ -14,11 +14,11 @@ description: How Novomodelo treats deficit — unserved load as a high-cost slac
 - The deficit segments, in order: for each one, a depth in MW and a cost per MWh. The costs must be positive and strictly increasing.
 - The last segment has no depth, which makes it unbounded.
 - A case-level default for all buses, optionally replaced for a given bus.
-- Deficit segments cannot vary by stage.
+- Optionally, per-stage or per-block depths for a bus's segments. The costs stay the bus's at every stage and block.
 
 ## How the deficit cost is resolved
 
-Deficit segments come from exactly two sources: the segments declared on the bus in its registry, and, when the bus declares none, the default of the case-level penalty file. The first MW of unmet demand cost the first segment cost, the next ones cost the second segment cost, and so on.
+Deficit segments come from exactly two sources: the segments declared on the bus in its registry, and, when the bus declares none, the default of the case-level penalty file. An override file can then set the depths of those segments for a stage, or for one block of a stage; the costs are never overridden. The first MW of unmet demand cost the first segment cost, the next ones cost the second segment cost, and so on.
 
 ## The mirror: excess
 

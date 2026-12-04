@@ -38,7 +38,7 @@ VERSION_TEXT = (
     "novomodelo   v9.9.9\n"
     "solver: HiGHS 1.13.1\n"
     "comm:   local\n"
-    "zstd:   enabled\n"
+    "codecs: zstd, snappy, gzip, lz4\n"
     "arch:   x86_64-linux\n"
     "build:  release (lto=thin)\n"
 )

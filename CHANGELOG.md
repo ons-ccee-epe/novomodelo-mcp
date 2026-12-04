@@ -10,6 +10,47 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-04
+
+### Added
+
+- O `bridge_compare_novomodelo` compara duas rodadas do novomodelo, da mesma versão ou de
+  versões diferentes (`novomodelo-bridge compare novomodelo`). Recebe as duas pastas de
+  saída e, opcionalmente, o nome de cada rodada no relatório; sem `out_dir`, os artefatos
+  ficam em `<candidate_output>/version_comparison_artifacts/`.
+- O `bridge_convert_newave` e o `bridge_check_newave` recebem `study_months` e
+  `post_study_months` (`--study-months` e `--post-study-months` do bridge): o estudo fica
+  com os N primeiros meses do deck e o pós-estudo, com Q meses. Os resultados deixam de
+  bater com o NEWAVE do deck; as tools DECOMP não têm as opções, como o bridge.
+
+### Changed
+
+- O MCP pareia com o novomodelo 0.23.0 e o novomodelo-bridge 0.23.0. As docs embutidas
+  são as da 0.23.0; as páginas `changelog/novomodelo` e `changelog/novomodelo-bridge`
+  trazem a seção da 0.23.0.
+- **Para quem atualiza da 0.22:** `uv tool upgrade novomodelo-mcp`, fechar e abrir o
+  cliente e atualizar o executável `novomodelo` para a 0.23: peça ao agente "instale o
+  executável do novomodelo", como o aviso de versão indica. Os resultados mudam: converta
+  de novo os casos NEWAVE e DECOMP e rode-os com a 0.23. O caso convertido traz
+  `boundary_conditions.json` e as listas de pós-estudo do `stages.json` no lugar de
+  `initial_conditions.json` e `post_study_stages.json`, e o `bridge_compare_newave`, o
+  `bridge_compare_decomp` e o `bridge_dashboard` leem saídas da 0.23: rode de novo com a
+  0.23 um caso resolvido com a 0.22 antes de comparar.
+
+### Removed
+
+- Sem o executável `novomodelo`, o `schema_get` e o `deck_edit_json` não acham mais os
+  schemas de `initial_conditions.json` e `post_study_stages.json`, que as docs da 0.23
+  deixaram de publicar; o de `boundary_conditions.json` entra no lugar. Com o executável,
+  o `novomodelo schema export` ainda exporta os dois.
+
+### Fixed
+
+- O `run_plan` avisa quando a simulação não tem `num_scenarios` no `config.json`, como
+  na seleção `replay` da 0.23, na `enumerated` ou sem `simulation.selection`: a
+  estimativa não conta o tempo da simulação, que antes entrava como zero cenários sem
+  aviso.
+
 ## [0.22.0] - 2026-11-26
 
 ### Added

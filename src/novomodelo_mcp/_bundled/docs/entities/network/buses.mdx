@@ -13,7 +13,7 @@ description: How Novomodelo treats buses and subsystems — the node where energ
 
 - A bus identifier and name.
 - The `bus_id` of every entity that attaches to it: hydro plants, thermal plants, non-controllable sources, pumping stations, energy contracts and the two ends of each line.
-- Optionally, deficit segments for this bus, which replace the case default. They cannot vary by stage.
+- Optionally, deficit segments for this bus, which replace the case default. Their depths may be set per stage or per block in an override file; their costs may not.
 - The load at the bus, supplied as scenario data (see the [Load](/en/entities/consumption/load/) page).
 
 ## Subsystems, copper plate and multi-bus

@@ -100,7 +100,7 @@ da organização.
 | Tipo | Tools |
 |---|---|
 | Só leitura | `server_info`, `solver_version`, `schema_list`, `schema_get`, `docs_list`, `docs_read`, `docs_search`, `deck_list`, `deck_read_json`, `deck_read_parquet`, `deck_describe_parquet`, `deck_sql`, `case_validate`, `case_summary`, `bridge_check_newave`, `bridge_check_decomp`, `results_status`, `results_convergence`, `results_list_entities`, `results_query`, `results_stochastic`, `results_policy`, `run_plan`, `run_status`, `run_logs` |
-| Escreve arquivos novos | `case_init`, `schema_export`, `bridge_convert_newave`, `bridge_convert_decomp`, `bridge_compare_newave`, `bridge_compare_decomp`, `bridge_dashboard`, `include_folders` |
+| Escreve arquivos novos | `case_init`, `schema_export`, `bridge_convert_newave`, `bridge_convert_decomp`, `bridge_compare_newave`, `bridge_compare_decomp`, `bridge_compare_novomodelo`, `bridge_dashboard`, `include_folders` |
 | Altera ou interrompe | `deck_edit_json`, `deck_edit_parquet`, `run_apply`, `run_start`, `run_cancel`, `install_novomodelo` |
 
 A lista de liberação das tools de leitura (Claude Code e Kiro) é gravada pelo
@@ -112,14 +112,15 @@ A lista de liberação das tools de leitura (Claude Code e Kiro) é gravada pelo
 O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_validate`).
 
 **Pré-rodada**
-- `bridge_check_newave(src)`: pré-valida entradas NEWAVE (`novomodelo-bridge check newave`)
-- `bridge_convert_newave(src, dst, validate, force, dry_run)`: converte NEWAVE → novomodelo
+- `bridge_check_newave(src, study_months, post_study_months)`: pré-valida entradas NEWAVE (`novomodelo-bridge check newave`)
+- `bridge_convert_newave(src, dst, validate, force, dry_run, study_months, post_study_months)`: converte NEWAVE → novomodelo; `study_months` mantém só os primeiros meses do estudo e `post_study_months` muda os meses de pós-estudo (`--study-months`, `--post-study-months`), só no NEWAVE
 - `bridge_check_decomp(src)` / `bridge_convert_decomp(src, dst, validate, force, dry_run, import_fcf)`: o mesmo para DECOMP; `import_fcf=False` converte sem importar os cortes da FCF (`--no-fcf`)
 - `case_validate(case_dir, output_dir)`: valida o deck (binding `novomodelo.io.validate`, estruturado; fallback para o texto do CLI); com `output_dir`, confere também a saída de uma rodada anterior (retomada)
 - `case_summary(case_dir)`: o caso como o novomodelo o lê (`novomodelo.io.load_case`): contagens por tipo (`counts`) e `{id, name}` de cada item (`items`), com teto
 
 **Pós-rodada**
 - `bridge_compare_newave(newave_dir, output_dir, tolerance, fmt, out_dir)` / `bridge_compare_decomp(decomp_dir, output_dir, ...)`: compara resultados. `output_dir` é a pasta de **saída** do `novomodelo run` do caso convertido, não a pasta do caso. O `compare` sai com código 0 mesmo com divergência: o veredito está no envelope
+- `bridge_compare_novomodelo(baseline_output, candidate_output, baseline_label, candidate_label, tolerance, fmt, out_dir)`: compara duas rodadas do novomodelo, da mesma versão ou de versões diferentes (`novomodelo-bridge compare novomodelo`); as duas pastas são de **saída**. Sem `out_dir`, os artefatos ficam em `<candidate_output>/version_comparison_artifacts/`
 - `bridge_dashboard(case_dir)`: dashboard HTML a partir da pasta do **caso** (grava `<case_dir>/dashboard.html` e devolve o caminho)
 
 **Resultados**

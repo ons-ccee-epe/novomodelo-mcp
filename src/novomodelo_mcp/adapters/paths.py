@@ -52,6 +52,8 @@ PATH_PARAMS = frozenset(
         "directory",
         "newave_dir",
         "decomp_dir",
+        "baseline_output",
+        "candidate_output",
     }
 )
 
