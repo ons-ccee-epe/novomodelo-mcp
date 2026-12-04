@@ -87,6 +87,11 @@ def _ok(env: dict) -> None:
     assert env.get("status") == "ok", str(env.get("diagnostics", env))[:300]
 
 
+def _motivo(env: dict) -> str:
+    # str, não o dict: o pytest corta a mensagem que não é str, e o network_warning some
+    return f"{env.get('diagnostics')} network_warning={env.get('network_warning')}"
+
+
 def _recusa(env: dict) -> None:
     assert env.get("status") == "error", f"exit_code={env.get('exit_code')}"
 
@@ -248,7 +253,7 @@ def test_install_novomodelo_instala(request, cliente):
     if not request.config.getoption("--instalar-executavel"):
         pytest.skip("só com --instalar-executavel")
     e = cliente.instalacao
-    assert e.get("executed") is True and e.get("installed_version"), e.get("diagnostics", e)
+    assert e.get("executed") is True and e.get("installed_version"), _motivo(e)
 
 
 def test_server_info_binarios_e_versoes(info):
@@ -259,8 +264,8 @@ def test_server_info_binarios_e_versoes(info):
 @pytest.mark.rede
 def test_install_novomodelo_so_o_plano(cliente):
     e = cliente.chamar("install_novomodelo")
-    assert e.get("executed") is False, e
-    assert (e.get("plan") or {}).get("sha256"), e.get("network_warning") or e
+    assert e.get("executed") is False, _motivo(e)
+    assert (e.get("plan") or {}).get("sha256"), _motivo(e)
 
 
 def test_solver_version(cliente):
