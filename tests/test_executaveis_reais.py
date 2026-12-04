@@ -600,6 +600,31 @@ def test_bridge_compare_newave(cliente, caso_bridge, rodada):
     _tem_status(cliente.chamar("bridge_compare_newave", argumentos))
 
 
+def test_bridge_check_newave_horizonte_encurtado(cliente, caso_bridge):
+    argumentos = {"src": str(_caso(caso_bridge, "newave")), "study_months": 12}
+    e = cliente.chamar("bridge_check_newave", argumentos)
+    _ok(e)
+    assert any(d.get("code") == "study-horizon-shortened" for d in e["diagnostics"]), e
+
+
+def test_bridge_check_newave_horizonte_acima_do_deck_e_recusado(cliente, caso_bridge):
+    argumentos = {"src": str(_caso(caso_bridge, "newave")), "study_months": 9999}
+    e = cliente.chamar("bridge_check_newave", argumentos)
+    assert any(d.get("code") == "study-months-out-of-range" for d in e["diagnostics"]), e
+
+
+def test_bridge_convert_newave_dry_run_horizonte(cliente, caso_bridge, rascunho):
+    argumentos = {
+        "src": str(_caso(caso_bridge, "newave")),
+        "dst": str(rascunho / "newave-12-meses"),
+        "dry_run": True,
+        "study_months": 12,
+        "post_study_months": 0,
+    }
+    e = cliente.chamar("bridge_convert_newave", argumentos, timeout=1800)
+    assert e.get("status") == "dry-run", e.get("status")
+
+
 def test_bridge_check_decomp(cliente, caso_bridge):
     _tem_status(cliente.chamar("bridge_check_decomp", {"src": str(_caso(caso_bridge, "decomp"))}))
 

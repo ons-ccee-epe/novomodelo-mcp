@@ -30,19 +30,35 @@ def _force_gate(force: bool, dry_run: bool, settings: Settings) -> dict[str, Any
     return None
 
 
+def _newave_horizon_argv(study_months: int | None, post_study_months: int | None) -> list[str]:
+    argv: list[str] = []
+    if study_months is not None:
+        argv += ["--study-months", str(study_months)]
+    if post_study_months is not None:
+        argv += ["--post-study-months", str(post_study_months)]
+    return argv
+
+
 def register_pre_run(mcp, settings: Settings) -> None:
     """Registra as tools de pré-rodada no servidor `mcp`."""
 
     @mcp.tool(annotations=READ_ONLY)
-    def bridge_check_newave(src: str) -> dict[str, Any]:
+    def bridge_check_newave(
+        src: str,
+        study_months: int | None = None,
+        post_study_months: int | None = None,
+    ) -> dict[str, Any]:
         """Pré-valida as ENTRADAS de um caso NEWAVE, sem converter (read-only).
 
         `src`: pasta do caso NEWAVE. Rode isto ANTES de converter para pegar
         problemas de entrada cedo. Devolve o envelope do novomodelo-bridge.
+        `study_months` e `post_study_months`: o veredito no horizonte que o
+        `bridge_convert_newave` usaria com os mesmos valores.
         """
         if err := ensure_in_workspace(src, settings=settings):
             return err
-        env = run_bridge(["check", "newave", src], settings=settings)
+        argv = ["check", "newave", src, *_newave_horizon_argv(study_months, post_study_months)]
+        env = run_bridge(argv, settings=settings)
         return cap_bridge_envelope(env, settings)
 
     @mcp.tool(annotations=WRITES)
@@ -52,12 +68,18 @@ def register_pre_run(mcp, settings: Settings) -> None:
         validate: bool = True,
         force: bool = False,
         dry_run: bool = False,
+        study_months: int | None = None,
+        post_study_months: int | None = None,
     ) -> dict[str, Any]:
         """Converte um caso NEWAVE para deck Novomodelo, escrevendo em `dst`.
 
         `validate=True` (recomendado) também valida o deck resultante numa
         tacada — é o portão de prontidão pré-rodada. `force` apaga e regrava `dst`
         existente (exige NOVOMODELO_MCP_ALLOW_FORCE=1); `dry_run` não escreve nada.
+        `study_months` mantém só os N primeiros meses do estudo e
+        `post_study_months` usa Q meses de pós-estudo; o bridge recusa valores fora
+        da faixa do deck, e os resultados deixam de bater com o NEWAVE do deck. Só no
+        NEWAVE: o conversor DECOMP não tem essas opções.
         Devolve o envelope + o caminho do deck em `artifacts.deck`.
         """
         if err := ensure_in_workspace(src, dst, settings=settings):
@@ -65,6 +87,7 @@ def register_pre_run(mcp, settings: Settings) -> None:
         if err := _force_gate(force, dry_run, settings):
             return err
         argv = ["convert", "newave", src, dst]
+        argv += _newave_horizon_argv(study_months, post_study_months)
         if validate:
             argv.append("--validate")
         if force:

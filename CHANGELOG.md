@@ -18,6 +18,10 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
   versões diferentes (`novomodelo-bridge compare novomodelo`). Recebe as duas pastas de
   saída e, opcionalmente, o nome de cada rodada no relatório; sem `out_dir`, os artefatos
   ficam em `<candidate_output>/version_comparison_artifacts/`.
+- O `bridge_convert_newave` e o `bridge_check_newave` recebem `study_months` e
+  `post_study_months` (`--study-months` e `--post-study-months` do bridge): o estudo fica
+  com os N primeiros meses do deck e o pós-estudo, com Q meses. Os resultados deixam de
+  bater com o NEWAVE do deck; as tools DECOMP não têm as opções, como o bridge.
 
 ### Changed
 

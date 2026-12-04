@@ -112,8 +112,8 @@ A lista de liberação das tools de leitura (Claude Code e Kiro) é gravada pelo
 O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_validate`).
 
 **Pré-rodada**
-- `bridge_check_newave(src)`: pré-valida entradas NEWAVE (`novomodelo-bridge check newave`)
-- `bridge_convert_newave(src, dst, validate, force, dry_run)`: converte NEWAVE → novomodelo
+- `bridge_check_newave(src, study_months, post_study_months)`: pré-valida entradas NEWAVE (`novomodelo-bridge check newave`)
+- `bridge_convert_newave(src, dst, validate, force, dry_run, study_months, post_study_months)`: converte NEWAVE → novomodelo; `study_months` mantém só os primeiros meses do estudo e `post_study_months` muda os meses de pós-estudo (`--study-months`, `--post-study-months`), só no NEWAVE
 - `bridge_check_decomp(src)` / `bridge_convert_decomp(src, dst, validate, force, dry_run, import_fcf)`: o mesmo para DECOMP; `import_fcf=False` converte sem importar os cortes da FCF (`--no-fcf`)
 - `case_validate(case_dir, output_dir)`: valida o deck (binding `novomodelo.io.validate`, estruturado; fallback para o texto do CLI); com `output_dir`, confere também a saída de uma rodada anterior (retomada)
 - `case_summary(case_dir)`: o caso como o novomodelo o lê (`novomodelo.io.load_case`): contagens por tipo (`counts`) e `{id, name}` de cada item (`items`), com teto
