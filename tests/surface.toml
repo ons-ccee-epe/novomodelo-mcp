@@ -51,8 +51,9 @@ ignoradas = { "--install-completion" = "instala completion de shell na máquina"
 
 [bridge."check newave"]
 tool = "bridge_check_newave"
-expostas = ["--json", "--no-color"]
+expostas = ["--json", "--no-color", "--study-months", "--post-study-months"]
 ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--help" = "ajuda" }
+assimetria = "--study-months e --post-study-months só no NEWAVE: o check decomp do bridge não tem essas opções"
 
 [bridge."check decomp"]
 tool = "bridge_check_decomp"
@@ -61,9 +62,9 @@ ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnós
 
 [bridge."convert newave"]
 tool = "bridge_convert_newave"
-expostas = ["--json", "--no-color", "--validate", "--force", "--dry-run"]
+expostas = ["--json", "--no-color", "--validate", "--force", "--dry-run", "--study-months", "--post-study-months"]
 ignoradas = { "--diagnostics-json" = "o envelope --json já traz os diagnósticos", "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--json-float-digits" = "o padrão mantém o caso válido; com poucos dígitos o novomodelo recusa o caso", "--help" = "ajuda" }
-assimetria = "sem --no-fcf: o convert newave do bridge não tem essa opção (só o convert decomp)"
+assimetria = "sem --no-fcf: o convert newave do bridge não tem essa opção (só o convert decomp); --study-months e --post-study-months só existem no convert newave"
 
 [bridge."convert decomp"]
 tool = "bridge_convert_decomp"
@@ -79,6 +80,12 @@ ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnós
 tool = "bridge_compare_decomp"
 expostas = ["--json", "--no-color", "--format", "--tolerance", "--out-dir"]
 ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--help" = "ajuda" }
+
+[bridge."compare novomodelo"]
+tool = "bridge_compare_novomodelo"
+expostas = ["--json", "--no-color", "--format", "--tolerance", "--out-dir", "--baseline-label", "--candidate-label"]
+ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--help" = "ajuda" }
+assimetria = "sem par NEWAVE/DECOMP: compara duas saídas do novomodelo, de qualquer trilha"
 
 [bridge.dashboard]
 tool = "bridge_dashboard"

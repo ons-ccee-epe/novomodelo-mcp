@@ -255,7 +255,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ons-ccee-epe/novomodelo
-          ref: 0b0b715c6ce1d71c6712d2d2da86905a2a0c0d35  # v0.22.0
+          ref: 42c5aa3ee7cdb76c9b6a86043f2e8afde3fc151b  # v0.23.0
           path: _upstream
           sparse-checkout: scripts/rebrand
           persist-credentials: false

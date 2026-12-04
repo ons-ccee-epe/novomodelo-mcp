@@ -116,6 +116,15 @@ cases:
     error_contains: "not found"
   tags: [bridge, decomp, comparison, error]
 
+# A mesma rodada como base e candidata: o bridge compara e avisa que as saídas são a mesma.
+- id: bridge-compare-novomodelo-mesma-rodada
+  query: Compare duas rodadas do novomodelo usando como base e como candidata a pasta output do caso {caso:exemplo_1dtoy_rodado}
+  expected:
+    uses_mcp: true
+    tool: bridge_compare_novomodelo
+    status: ok
+  tags: [bridge, comparison]
+
 - id: bridge-dashboard-generate
   query: Gere um dashboard HTML dos resultados do caso {caso:exemplo_1dtoy_rodado}
   expected:

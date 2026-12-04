@@ -28,9 +28,16 @@ def _tolerance_type_error(tolerance) -> dict[str, Any] | None:
 
 
 def _compare(
-    kind: str, src_dir: str, output_dir: str, tolerance, fmt, out_dir, settings: Settings
+    kind: str,
+    first: str,
+    second: str,
+    tolerance,
+    fmt,
+    out_dir,
+    settings: Settings,
+    extra: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    argv = ["compare", kind, src_dir, output_dir]
+    argv = ["compare", kind, first, second, *extra]
     if tolerance is not None:
         argv += ["--tolerance", str(tolerance)]
     if fmt:
@@ -93,6 +100,49 @@ def register_post_run(mcp, settings: Settings) -> None:
         if err := _tolerance_type_error(tolerance):
             return err
         return _compare("decomp", decomp_dir, output_dir, tolerance, fmt, out_dir, settings)
+
+    @mcp.tool(annotations=WRITES)
+    def bridge_compare_novomodelo(
+        baseline_output: str,
+        candidate_output: str,
+        baseline_label: str | None = None,
+        candidate_label: str | None = None,
+        tolerance: float | None = None,
+        fmt: FormatoCompare = "json",
+        out_dir: str | None = None,
+    ) -> dict[str, Any]:
+        """Compara duas rodadas do Novomodelo, da mesma versão ou de versões diferentes.
+
+        `baseline_output` (a base) e `candidate_output` (a candidata): pastas de SAÍDA
+        de cada `novomodelo run` (as que contêm `training/` e `simulation/`), não as
+        pastas dos casos. Não tem trilha NEWAVE/DECOMP: serve, por exemplo, para ver o
+        que muda ao rodar o mesmo caso numa versão nova. `baseline_label` e
+        `candidate_label` nomeiam as rodadas no relatório. Sem `out_dir`, os artefatos
+        vão para `<candidate_output>/version_comparison_artifacts/`. Um formato por
+        chamada, como no `bridge_compare_newave`; o veredito está no envelope
+        (`status`/`diagnostics`), não no código de saída.
+        """
+        if err := ensure_in_workspace(
+            baseline_output, candidate_output, out_dir, settings=settings
+        ):
+            return err
+        if err := _tolerance_type_error(tolerance):
+            return err
+        labels: tuple[str, ...] = ()
+        if baseline_label is not None:
+            labels += ("--baseline-label", baseline_label)
+        if candidate_label is not None:
+            labels += ("--candidate-label", candidate_label)
+        return _compare(
+            "novomodelo",
+            baseline_output,
+            candidate_output,
+            tolerance,
+            fmt,
+            out_dir,
+            settings,
+            labels,
+        )
 
     @mcp.tool(annotations=WRITES)
     def bridge_dashboard(case_dir: str, output: str | None = None) -> dict[str, Any]:
