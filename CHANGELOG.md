@@ -12,6 +12,13 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ## [0.23.0] - 2026-12-04
 
+### Added
+
+- O `bridge_compare_novomodelo` compara duas rodadas do novomodelo, da mesma versão ou de
+  versões diferentes (`novomodelo-bridge compare novomodelo`). Recebe as duas pastas de
+  saída e, opcionalmente, o nome de cada rodada no relatório; sem `out_dir`, os artefatos
+  ficam em `<candidate_output>/version_comparison_artifacts/`.
+
 ### Changed
 
 - O MCP pareia com o novomodelo 0.23.0 e o novomodelo-bridge 0.23.0. As docs embutidas

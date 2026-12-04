@@ -99,6 +99,7 @@ class _Cap:
         ("bridge_convert_decomp", {"src": "dc", "dst": "deck"}),
         ("bridge_compare_newave", {"newave_dir": "nw", "output_dir": "out"}),
         ("bridge_compare_decomp", {"decomp_dir": "dc", "output_dir": "out"}),
+        ("bridge_compare_novomodelo", {"baseline_output": "base", "candidate_output": "out"}),
         ("bridge_dashboard", {"case_dir": "deck"}),
     ],
 )

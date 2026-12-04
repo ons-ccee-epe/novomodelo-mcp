@@ -43,7 +43,7 @@ ignoradas = { "--help" = "ajuda" }
 # ── novomodelo-bridge (CLI) ───────────────────────────────────────────────────
 
 [bridge]
-ignorados = { "export dessem" = "exportação da FCF para o DESSEM, nova na 0.19; sem tool nesta versão", "compare novomodelo" = "compara duas rodadas do novomodelo, nova na 0.23; sem tool nesta versão" }
+ignorados = { "export dessem" = "exportação da FCF para o DESSEM, nova na 0.19; sem tool nesta versão" }
 
 [bridge.raiz]
 expostas = ["--version"]
@@ -79,6 +79,12 @@ ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnós
 tool = "bridge_compare_decomp"
 expostas = ["--json", "--no-color", "--format", "--tolerance", "--out-dir"]
 ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--help" = "ajuda" }
+
+[bridge."compare novomodelo"]
+tool = "bridge_compare_novomodelo"
+expostas = ["--json", "--no-color", "--format", "--tolerance", "--out-dir", "--baseline-label", "--candidate-label"]
+ignoradas = { "--verbose" = "log do processo; o envelope --json traz os diagnósticos", "--log-file" = "grava log de depuração fora do envelope", "--quiet" = "o --json já suprime a saída humana", "--help" = "ajuda" }
+assimetria = "sem par NEWAVE/DECOMP: compara duas saídas do novomodelo, de qualquer trilha"
 
 [bridge.dashboard]
 tool = "bridge_dashboard"

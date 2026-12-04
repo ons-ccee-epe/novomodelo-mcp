@@ -62,6 +62,7 @@ WRITES = {
     "bridge_convert_decomp",
     "bridge_compare_newave",
     "bridge_compare_decomp",
+    "bridge_compare_novomodelo",
     "bridge_dashboard",
     "include_folders",
 }
@@ -629,6 +630,19 @@ def test_bridge_compare_decomp_tolerancia(cliente, caso_bridge, rodada):
     _tem_status(cliente.chamar("bridge_compare_decomp", argumentos))
 
 
+def test_bridge_compare_novomodelo_da_rodada_com_ela_mesma(cliente, rodada, rascunho):
+    argumentos = {
+        "baseline_output": rodada["output"],
+        "candidate_output": rodada["output"],
+        "baseline_label": "base",
+        "candidate_label": "candidata",
+        "out_dir": str(rascunho / "compare-novomodelo"),
+    }
+    e = cliente.chamar("bridge_compare_novomodelo", argumentos)
+    _ok(e)
+    assert any(d.get("code") == "same-output-compared" for d in e["diagnostics"]), e
+
+
 # ---------- caminho inexistente e variações de parâmetro ----------
 
 
@@ -643,6 +657,11 @@ def _inexistente(rascunho: Path, nome: str) -> str:
         ("bridge_check_decomp", lambda c: {"src": c}, True),
         ("bridge_convert_decomp", lambda c: {"src": c, "dst": c + "-dst", "dry_run": True}, True),
         ("bridge_compare_decomp", lambda c: {"decomp_dir": c, "output_dir": c + "-out"}, True),
+        (
+            "bridge_compare_novomodelo",
+            lambda c: {"baseline_output": c, "candidate_output": c + "-nova"},
+            True,
+        ),
         ("deck_list", lambda c: {"case_dir": c}, True),
         ("deck_read_parquet", lambda c: {"path": c + ".parquet"}, True),
         ("deck_describe_parquet", lambda c: {"path": c + ".parquet"}, True),

@@ -25,6 +25,7 @@ def test_toda_tool_com_parametro_de_caminho_traz_o_aviso():
         "bridge_convert_decomp",
         "bridge_compare_newave",
         "bridge_compare_decomp",
+        "bridge_compare_novomodelo",
         "run_start",
     } <= com_caminho
     sem_aviso = sorted(
