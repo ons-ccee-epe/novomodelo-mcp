@@ -10,6 +10,14 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ## [Unreleased]
 
+### Security
+
+- Os schemas que o MCP exporta com o executável `novomodelo` ficam na pasta de estado do
+  usuário (`NOVOMODELO_MCP_STATE_DIR`, ou a pasta padrão de cada sistema), numa subpasta
+  por versão do executável. Antes eles ficavam numa pasta de nome fixo no diretório
+  temporário do sistema, a mesma para todas as contas da máquina: outra conta podia
+  criá-la antes e trocar os schemas com que o `deck_edit_json` valida as edições.
+
 ## [0.23.0] - 2026-12-04
 
 ### Added
