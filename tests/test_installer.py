@@ -21,7 +21,11 @@ BASE = f"https://github.com/ons-ccee-epe/novomodelo/releases/download/v{VERSAO}/
 
 
 @pytest.fixture(autouse=True)
-def _ambiente(monkeypatch):
+def _ambiente(monkeypatch, tmp_path):
+    monkeypatch.setenv("NOVOMODELO_MCP_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("NOVOMODELO_MCP_WORKSPACE", raising=False)
+    for var in ("NOVOMODELO_CLI_NO_MODIFY_PATH", "INSTALLER_NO_MODIFY_PATH", "CARGO_HOME"):
+        monkeypatch.delenv(var, raising=False)
     V.reset_caches()
     monkeypatch.setattr(V, "expected_version", lambda: VERSAO)
     monkeypatch.setattr(V, "expected_bridge_version", lambda: VERSAO)
@@ -134,7 +138,6 @@ def test_variaveis_que_trocam_a_origem_nao_chegam_ao_instalador(
     passado = instalador[0]["env"]
     assert not any(v in passado for v in I.SCRUBBED_ENV)
     assert passado["NOVOMODELO_CLI_INSTALL_DIR"] == str(tmp_path / "nm")
-    assert "NOVOMODELO_CLI_NO_MODIFY_PATH" not in passado
 
 
 def test_instalacao_confirma_a_versao_e_devolve_o_caminho(rede, instalador, tmp_path):
@@ -177,3 +180,84 @@ def test_aviso_de_executavel_ausente_sugere_a_tool(monkeypatch):
     )
     avisos = V.version_warnings(object())
     assert len(avisos) == 1 and "install_novomodelo" in avisos[0]
+
+
+def test_por_padrao_o_instalador_nao_mexe_no_path(rede, instalador, tmp_path):
+    env = I.install(confirm=True, install_dir=str(tmp_path / "nm"))
+    assert env["status"] == "ok", env
+    assert instalador[0]["env"]["NOVOMODELO_CLI_NO_MODIFY_PATH"] == "1"
+    assert env["plan"]["modifies_path"] is False
+
+
+def test_variavel_da_pessoa_nao_reabre_o_path_por_padrao(rede, instalador, tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVOMODELO_CLI_NO_MODIFY_PATH", "0")
+    env = I.install(confirm=True, install_dir=str(tmp_path / "nm"))
+    assert instalador[0]["env"]["NOVOMODELO_CLI_NO_MODIFY_PATH"] == "1"
+    assert env["plan"]["modifies_path"] is False
+
+
+def test_modify_path_deixa_o_instalador_decidir(rede, instalador, tmp_path):
+    env = I.install(confirm=True, install_dir=str(tmp_path / "nm"), modify_path=True)
+    assert env["status"] == "ok", env
+    assert "NOVOMODELO_CLI_NO_MODIFY_PATH" not in instalador[0]["env"]
+    assert env["plan"]["modifies_path"] is True
+    assert "path_hint" not in env
+
+
+def test_sucesso_sem_path_traz_a_linha_para_o_path(rede, instalador, tmp_path):
+    env = I.install(confirm=True, install_dir=str(tmp_path / "nm"))
+    assert str(tmp_path / "nm" / "bin") in env["path_hint"]
+
+
+def test_plano_sem_confirmar_diz_que_nao_mexe_no_path(rede, instalador, tmp_path):
+    env = I.install(confirm=False, install_dir=str(tmp_path / "nm"))
+    assert env["plan"]["modifies_path"] is False
+
+
+def test_pasta_fora_das_permitidas_e_recusada_mesmo_sem_workspace(
+    rede, instalador, tmp_path_factory
+):
+    pedidas, _ = rede
+    fora = tmp_path_factory.mktemp("fora")
+    env = I.install(confirm=True, install_dir=str(fora / "nm"))
+    assert env["status"] == "error" and env["exit_code"] == 22, env
+    assert pedidas == [] and instalador == []
+
+
+def test_pasta_com_ponto_ponto_para_fora_e_recusada(rede, instalador, tmp_path):
+    env = I.install(confirm=True, install_dir=str(tmp_path / ".." / "fora-da-raiz"))
+    assert env["status"] == "error" and env["exit_code"] == 22, env
+    assert instalador == []
+
+
+def test_link_simbolico_para_fora_e_recusado(rede, instalador, tmp_path, tmp_path_factory):
+    fora = tmp_path_factory.mktemp("fora")
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(fora, target_is_directory=True)
+    except OSError:
+        pytest.skip("sem permissão para criar link simbólico")
+    env = I.install(confirm=True, install_dir=str(link / "nm"))
+    assert env["status"] == "error" and env["exit_code"] == 22, env
+    assert instalador == []
+
+
+def test_pasta_no_workspace_e_aceita(rede, instalador, tmp_path_factory, monkeypatch):
+    workspace = tmp_path_factory.mktemp("workspace")
+    monkeypatch.setenv("NOVOMODELO_MCP_WORKSPACE", str(workspace))
+    env = I.install(confirm=True, install_dir=str(workspace / "nm"))
+    assert env["status"] == "ok", env
+
+
+def test_pasta_no_cargo_home_e_aceita(rede, instalador, tmp_path_factory, monkeypatch):
+    cargo = tmp_path_factory.mktemp("cargo")
+    monkeypatch.setenv("CARGO_HOME", str(cargo))
+    env = I.install(confirm=True, install_dir=str(cargo))
+    assert env["status"] == "ok", env
+
+
+def test_tool_recebe_modify_path():
+    from novomodelo_mcp.server import build_server
+
+    tool = {t.name: t for t in build_server()._tool_manager.list_tools()}["install_novomodelo"]
+    assert "modify_path" in tool.parameters["properties"]

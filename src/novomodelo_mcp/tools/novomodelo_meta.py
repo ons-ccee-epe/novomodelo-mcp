@@ -35,7 +35,9 @@ def register_novomodelo_meta(mcp, settings: Settings) -> None:
         return cap_envelope(env, settings)
 
     @mcp.tool(annotations=DESTRUCTIVE_NET)
-    def install_novomodelo(confirm: bool = False, install_dir: str | None = None) -> dict[str, Any]:
+    def install_novomodelo(
+        confirm: bool = False, install_dir: str | None = None, modify_path: bool = False
+    ) -> dict[str, Any]:
         """Instala o executável `novomodelo` oficial, na versão que este MCP espera.
 
         Sem `confirm=True`, só mostra o plano: URL do instalador do release
@@ -43,12 +45,21 @@ def register_novomodelo_meta(mcp, settings: Settings) -> None:
         baixado. Com `confirm=True`, baixa o instalador, confere o SHA-256,
         executa e confirma com `novomodelo version`. `install_dir` (absoluta, opcional):
         raiz da instalação (o binário fica em `<install_dir>/bin`); padrão `~/.cargo`.
-        O instalador oficial acrescenta a pasta ao PATH do perfil do shell. Sem
-        rede, devolve `network_warning` com o comando manual.
+        Só é aceita dentro da pasta de trabalho, da pasta de estado do MCP ou do
+        `CARGO_HOME`. O perfil do shell e o PATH não são alterados, a não ser com
+        `modify_path=True`; sem isso, a resposta traz em `path_hint` a linha para pôr a
+        pasta no PATH. O MCP acha o executável no `~/.cargo/bin` sem o PATH. Sem rede,
+        devolve `network_warning` com o comando manual.
         """
         try:
             return cap_envelope(
-                installer.install(confirm=confirm, install_dir=install_dir), settings
+                installer.install(
+                    confirm=confirm,
+                    install_dir=install_dir,
+                    modify_path=modify_path,
+                    settings=settings,
+                ),
+                settings,
             )
         except Exception as exc:  # noqa: BLE001 - never-raise: exceção vira Error_Envelope, não derruba o stdio
             return as_error(exc)

@@ -150,7 +150,7 @@ O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_
 **Solver**
 - `solver_version()`: versão, backend e build do `novomodelo` (texto do CLI parseado + `raw`)
 - `schema_export(output_dir)`: exporta os JSON Schemas (`novomodelo schema export`)
-- `install_novomodelo(confirm, install_dir)`: instala o executável oficial da versão esperada pelo instalador da release, com o SHA-256 conferido; sem `confirm=True`, só mostra o plano (URL, hash, destino, comando manual). Usa a rede. No Windows, o instalador oficial `.ps1` não confere o hash do pacote que ele baixa
+- `install_novomodelo(confirm, install_dir, modify_path)`: instala o executável oficial da versão esperada pelo instalador da release, com o SHA-256 conferido; sem `confirm=True`, só mostra o plano (URL, hash, destino, se altera o PATH, comando manual). Usa a rede. O `install_dir` só é aceito dentro da pasta de trabalho, da pasta de estado do MCP ou do `CARGO_HOME`. O perfil do shell e o PATH ficam como estão, a não ser com `modify_path=True`; a resposta traz em `path_hint` a linha para pôr a pasta no PATH. No Windows, o instalador oficial `.ps1` não confere o hash do pacote que ele baixa
 
 **Caso e execução**
 - `case_init(directory, template, list, force)`: cria um caso a partir de template embutido (`novomodelo init`; ex.: `1dtoy`)
