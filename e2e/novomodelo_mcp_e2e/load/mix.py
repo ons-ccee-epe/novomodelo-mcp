@@ -60,7 +60,7 @@ _NETWORK = re.compile(r"^(server_info$|install_)")
 _WIDENS_WORKSPACE = re.compile(r"^include_folders$")
 _SOLVER_RUN = re.compile(r"^run_start$")
 _WRITES = re.compile(
-    r"_convert_|^bridge_compare_|^bridge_dashboard$|^deck_edit_|^case_init$|^schema_export$"
+    r"_convert_|^bridge_compare_|^bridge_export_|^bridge_dashboard$|^deck_edit_|^case_init$|^schema_export$"
     r"|^run_apply$"
 )
 _HEAVY = re.compile(r"^bridge_|^run_plan$")

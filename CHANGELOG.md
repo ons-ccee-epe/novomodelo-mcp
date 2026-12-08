@@ -10,6 +10,38 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ## [Unreleased]
 
+### Added
+
+- O `bridge_export_dessem` exporta a política de um caso resolvido para o `mapcut` e o
+  `cortdeco` do DESSEM (`novomodelo-bridge export dessem`). Recebe o deck DECOMP de que o
+  caso foi convertido e a pasta do caso; sem `output_dir`, os arquivos ficam em
+  `<case_dir>/dessem_fcf/`. `force` sobrescreve uma exportação anterior e exige
+  `NOVOMODELO_MCP_ALLOW_FORCE=1`; `include_terminal` e `audit_csv` gravam os CSV de
+  auditoria do bridge. Não há exportação a partir de NEWAVE, como no bridge.
+
+### Security
+
+- Os schemas que o MCP exporta com o executável `novomodelo` ficam na pasta de estado do
+  usuário (`NOVOMODELO_MCP_STATE_DIR`, ou a pasta padrão de cada sistema), numa subpasta
+  por versão do executável. Antes eles ficavam numa pasta de nome fixo no diretório
+  temporário do sistema, a mesma para todas as contas da máquina: outra conta podia
+  criá-la antes e trocar os schemas com que o `deck_edit_json` valida as edições.
+- O `install_novomodelo` só grava na pasta de trabalho, na pasta de estado do MCP ou no
+  `CARGO_HOME` (padrão `~/.cargo`): um `install_dir` fora delas é recusado, com ou sem
+  pasta de trabalho definida, e `..` e links simbólicos são resolvidos antes da conferência.
+
+### Changed
+
+- O `install_novomodelo` não altera mais o perfil do shell nem o PATH do usuário: o
+  instalador oficial roda com `NOVOMODELO_CLI_NO_MODIFY_PATH=1`. O parâmetro novo
+  `modify_path=True` devolve a decisão ao instalador, e o plano mostra em `modifies_path`
+  o que vai acontecer. Sem ele, a resposta traz em `path_hint` a linha para pôr a pasta do
+  executável no PATH.
+- **Para quem atualiza:** o MCP continua achando o executável instalado pela tool no
+  `~/.cargo/bin`, sem o PATH. Para usar o `novomodelo` no terminal depois de instalar pela
+  tool, rode a linha do `path_hint` ou chame a tool com `modify_path=True`. Quem já
+  instalou não é afetado.
+
 ## [0.23.0] - 2026-12-04
 
 ### Added

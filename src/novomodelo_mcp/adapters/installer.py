@@ -18,9 +18,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from ..config import Settings, load_settings
 from . import versions
 from .discovery import tool_version
 from .envelope import MAX_DETAIL_CHARS, error
+from .paths import allowed_roots
+from .state import state_dir
 from .subproc import NO_WINDOW
 
 #: Variáveis que fazem o instalador oficial baixar de outro lugar: nunca repassadas.
@@ -55,7 +58,9 @@ def _binary_dir(install_dir: str | None) -> Path:
     return Path(root) / "bin"
 
 
-def _changes_path() -> bool:
+def _changes_path(modify_path: bool) -> bool:
+    if not modify_path:
+        return False
     return not any(
         os.environ.get(v)
         for v in (
@@ -64,6 +69,36 @@ def _changes_path() -> bool:
             "NOVOMODELO_CLI_UNMANAGED_INSTALL",
         )
     )
+
+
+def _cargo_home() -> Path:
+    return Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+
+
+def _install_roots(settings: Settings) -> list[Path]:
+    return [*allowed_roots(settings), state_dir(settings).resolve(), _cargo_home().resolve()]
+
+
+def _outside_install_roots(install_dir: str, settings: Settings) -> list[Path] | None:
+    """As raízes aceitas, se `install_dir` cai fora de todas; None se cai dentro.
+
+    Vale também sem workspace (fail-closed): é a única escrita do MCP fora da pasta de
+    trabalho, e `resolve()` antes da comparação neutraliza `..` e links simbólicos.
+    """
+    target = Path(install_dir).resolve()
+    roots = _install_roots(settings)
+    if any(target == root or root in target.parents for root in roots):
+        return None
+    return roots
+
+
+def _path_hint(binary_dir: Path) -> str:
+    if sys.platform == "win32":
+        return (
+            f'[Environment]::SetEnvironmentVariable("Path", "{binary_dir};" + '
+            '[Environment]::GetEnvironmentVariable("Path", "User"), "User")'
+        )
+    return f'export PATH="{binary_dir}:$PATH"'
 
 
 def _expected_sha256(version: str) -> str | dict[str, str]:
@@ -96,10 +131,13 @@ def _run_installer(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     )
 
 
-def _installer_env(install_dir: str | None) -> dict[str, str]:
+def _installer_env(install_dir: str | None, modify_path: bool) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_ENV}
     if install_dir:
         env["NOVOMODELO_CLI_INSTALL_DIR"] = install_dir
+    if not modify_path:
+        # "1" e não só "presente": o instalador .sh lê "0" como "pode alterar o PATH".
+        env["NOVOMODELO_CLI_NO_MODIFY_PATH"] = "1"
     return env
 
 
@@ -107,13 +145,27 @@ def _fail(code: int, message: str, manual: str, detail: str = "", **extra) -> di
     return error(code, message, detail, manual_command=manual, **extra)
 
 
-def install(*, confirm: bool = False, install_dir: str | None = None) -> dict[str, Any]:
+def install(
+    *,
+    confirm: bool = False,
+    install_dir: str | None = None,
+    modify_path: bool = False,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    settings = settings or load_settings()
     version = versions.expected_version()
     if not version:
         return error(2, "versão esperada desconhecida (pacote do MCP sem metadados)")
     manual = versions.cli_install_command(version)
     if install_dir is not None and not Path(install_dir).is_absolute():
         return _fail(22, f"`install_dir` precisa ser caminho absoluto: {install_dir!r}", manual)
+    if install_dir is not None and (roots := _outside_install_roots(install_dir, settings)):
+        return _fail(
+            22,
+            f"`install_dir` fora das pastas permitidas: {install_dir!r}",
+            manual,
+            "pastas aceitas: " + ", ".join(str(r) for r in roots),
+        )
     url, dest = installer_url(version), _binary_dir(install_dir)
     sha = _expected_sha256(version)
     if isinstance(sha, dict):
@@ -130,7 +182,7 @@ def install(*, confirm: bool = False, install_dir: str | None = None) -> dict[st
         "url": url,
         "sha256": sha,
         "destination": str(dest),
-        "modifies_path": _changes_path(),
+        "modifies_path": _changes_path(modify_path),
     }
     if not confirm:
         return {
@@ -170,7 +222,9 @@ def install(*, confirm: bool = False, install_dir: str | None = None) -> dict[st
             else ["sh", str(script)]
         )
         try:
-            proc = _run_installer(cmd, env=_installer_env(install_dir), timeout=_INSTALL_TIMEOUT_S)
+            proc = _run_installer(
+                cmd, env=_installer_env(install_dir, modify_path), timeout=_INSTALL_TIMEOUT_S
+            )
         except subprocess.TimeoutExpired:
             return _fail(-1, f"o instalador passou de {_INSTALL_TIMEOUT_S} s", manual, plan=plan)
         except OSError as exc:
@@ -197,7 +251,7 @@ def install(*, confirm: bool = False, install_dir: str | None = None) -> dict[st
             plan=plan,
         )
     versions.reset_caches()
-    return {
+    result = {
         "status": "ok",
         "executed": True,
         "installed_version": installed,
@@ -206,3 +260,6 @@ def install(*, confirm: bool = False, install_dir: str | None = None) -> dict[st
         "configuration": f'"NOVOMODELO_MCP_SOLVER_BIN": "{binary}"',
         "diagnostics": [(proc.stdout or "").strip()[-MAX_DETAIL_CHARS:]],
     }
+    if not plan["modifies_path"]:
+        result["path_hint"] = _path_hint(dest)
+    return result

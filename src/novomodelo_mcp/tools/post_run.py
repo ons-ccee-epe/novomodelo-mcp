@@ -1,4 +1,4 @@
-"""Ferramentas de pós-rodada: comparação de casos e visualização (dashboard).
+"""Ferramentas de pós-rodada: comparação de casos, exportação e visualização (dashboard).
 
 Cada função envelopa um subcomando de CLI existente. Zero regra de negócio.
 """
@@ -143,6 +143,49 @@ def register_post_run(mcp, settings: Settings) -> None:
             settings,
             labels,
         )
+
+    @mcp.tool(annotations=WRITES)
+    def bridge_export_dessem(
+        decomp_dir: str,
+        case_dir: str,
+        output_dir: str | None = None,
+        force: bool = False,
+        include_terminal: bool = False,
+        audit_csv: bool = False,
+    ) -> dict[str, Any]:
+        """Exporta a política (FCF) de um caso resolvido para os cortes do DESSEM.
+
+        Envelopa `novomodelo-bridge export dessem`, que grava `mapcut` e `cortdeco` com a
+        extensão da revisão do deck. `decomp_dir`: o deck DECOMP de que o caso foi
+        convertido (só DECOMP: não há exportação a partir de NEWAVE). `case_dir`: a pasta
+        do caso resolvido. `output_dir`: padrão `<case_dir>/dessem_fcf/`. `force`
+        sobrescreve os arquivos de uma exportação anterior (exige
+        NOVOMODELO_MCP_ALLOW_FORCE=1). `include_terminal` e `audit_csv` gravam os CSV de
+        auditoria do bridge (`eco/`, `content/`). Os avisos sobre os campos que a política
+        não tem e o DESSEM recebe zerados vêm em `diagnostics`.
+        """
+        if err := ensure_in_workspace(decomp_dir, case_dir, output_dir, settings=settings):
+            return err
+        if force and not settings.allow_force:
+            return error(
+                13,
+                "force=True desabilitado",
+                "o export com force sobrescreve os arquivos de uma exportação anterior; "
+                "defina NOVOMODELO_MCP_ALLOW_FORCE=1 para permitir",
+            )
+        argv = ["export", "dessem", decomp_dir, case_dir]
+        if output_dir:
+            argv += ["--output", output_dir]
+        if force:
+            argv.append("--force")
+        if include_terminal:
+            argv.append("--include-terminal")
+        if audit_csv:
+            argv.append("--audit-csv")
+        env = run_bridge(argv, settings=settings)
+        if env.get("exit_code") == 0:
+            attach_artifact(env, "dessem_dir", output_dir or str(Path(case_dir) / "dessem_fcf"))
+        return cap_bridge_envelope(env, settings)
 
     @mcp.tool(annotations=WRITES)
     def bridge_dashboard(case_dir: str, output: str | None = None) -> dict[str, Any]:

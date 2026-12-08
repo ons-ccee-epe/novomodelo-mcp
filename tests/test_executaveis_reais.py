@@ -63,6 +63,7 @@ WRITES = {
     "bridge_compare_newave",
     "bridge_compare_decomp",
     "bridge_compare_novomodelo",
+    "bridge_export_dessem",
     "bridge_dashboard",
     "include_folders",
 }
@@ -692,6 +693,7 @@ def _inexistente(rascunho: Path, nome: str) -> str:
             lambda c: {"baseline_output": c, "candidate_output": c + "-nova"},
             True,
         ),
+        ("bridge_export_dessem", lambda c: {"decomp_dir": c, "case_dir": c + "-caso"}, True),
         ("deck_list", lambda c: {"case_dir": c}, True),
         ("deck_read_parquet", lambda c: {"path": c + ".parquet"}, True),
         ("deck_describe_parquet", lambda c: {"path": c + ".parquet"}, True),
