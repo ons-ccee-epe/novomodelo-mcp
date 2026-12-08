@@ -10,6 +10,15 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ## [Unreleased]
 
+### Added
+
+- O `bridge_export_dessem` exporta a política de um caso resolvido para o `mapcut` e o
+  `cortdeco` do DESSEM (`novomodelo-bridge export dessem`). Recebe o deck DECOMP de que o
+  caso foi convertido e a pasta do caso; sem `output_dir`, os arquivos ficam em
+  `<case_dir>/dessem_fcf/`. `force` sobrescreve uma exportação anterior e exige
+  `NOVOMODELO_MCP_ALLOW_FORCE=1`; `include_terminal` e `audit_csv` gravam os CSV de
+  auditoria do bridge. Não há exportação a partir de NEWAVE, como no bridge.
+
 ### Security
 
 - Os schemas que o MCP exporta com o executável `novomodelo` ficam na pasta de estado do

@@ -59,6 +59,8 @@ MCP_TOOLS: frozenset[str] = frozenset(
         "bridge_compare_newave",
         "bridge_compare_decomp",
         "bridge_compare_novomodelo",
+        # Post-run / export
+        "bridge_export_dessem",
         "bridge_dashboard",
         # Deck operations
         "deck_list",

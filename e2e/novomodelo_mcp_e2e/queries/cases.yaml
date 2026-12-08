@@ -125,6 +125,15 @@ cases:
     status: ok
   tags: [bridge, comparison]
 
+# A bateria não tem um caso resolvido a partir de um deck DECOMP: o export recusa o
+# caso, e o caso confere só a escolha da tool.
+- id: bridge-export-dessem-pedido
+  query: Exporte para o DESSEM os cortes da política do caso {caso:exemplo_1dtoy_rodado}, a partir do deck DECOMP de que ele foi convertido
+  expected:
+    uses_mcp: true
+    tool: bridge_export_dessem
+  tags: [bridge, export]
+
 - id: bridge-dashboard-generate
   query: Gere um dashboard HTML dos resultados do caso {caso:exemplo_1dtoy_rodado}
   expected:

@@ -45,6 +45,7 @@ WRITES = {
     "bridge_compare_newave",
     "bridge_compare_decomp",
     "bridge_compare_novomodelo",
+    "bridge_export_dessem",
     "bridge_dashboard",
     "include_folders",
 }
