@@ -178,7 +178,7 @@ cases:
   tags: [deck, read, parquet, error]
 
 - id: deck-describe-parquet
-  query: Descreva o schema e as estatísticas do arquivo scenarios/load_seasonal_stats.parquet no caso {caso:exemplo_1dtoy}
+  query: Descreva o schema e as estatísticas do arquivo system/load_series.parquet no caso {caso:exemplo_1dtoy}
   expected:
     uses_mcp: true
     tool: deck_describe_parquet

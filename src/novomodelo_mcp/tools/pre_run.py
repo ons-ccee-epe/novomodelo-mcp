@@ -137,7 +137,7 @@ def register_pre_run(mcp, settings: Settings) -> None:
         """O caso como o novomodelo o lê e interpreta (`novomodelo.io.load_case`).
 
         Diferente do `deck_list` (os arquivos), mostra o caso já validado:
-        `counts` por tipo (buses, lines, hydros, thermals, contracts,
+        `counts` por tipo (buses, loads, lines, hydros, thermals, contracts,
         pumping_stations, non_controllable_sources, stages) e `items` com
         `{id, name}` de cada tipo em `entries`, com teto. Caso inválido → erro com a mensagem
         do novomodelo. Não grava nada.

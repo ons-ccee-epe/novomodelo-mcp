@@ -27,6 +27,7 @@ def _system():
         n_thermals=3,
         n_stages=12,
         buses=[_item(i, "barra") for i in range(2)],
+        loads=[_item(i, "carga") for i in (101, 102, 103)],
         lines=[_item(0, "linha")],
         hydros=[_item(i, "usina") for i in range(8)],
         thermals=[_item(i, "térmica") for i in range(3)],
@@ -76,6 +77,7 @@ def test_contagens_e_teto_da_lista_de_ids(tool):
     assert env["status"] == "ok"
     assert env["counts"] == {
         "buses": 2,
+        "loads": 3,
         "lines": 1,
         "hydros": 8,
         "thermals": 3,
@@ -88,6 +90,27 @@ def test_contagens_e_teto_da_lista_de_ids(tool):
     assert len(hidros["entries"]) == 5 and hidros["truncated"] is True
     assert hidros["entries"][0] == {"id": 0, "name": "usina 0"}
     assert env["items"]["thermals"]["truncated"] is False
+    assert env["items"]["loads"] == {
+        "entries": [
+            {"id": 101, "name": "carga 101"},
+            {"id": 102, "name": "carga 102"},
+            {"id": 103, "name": "carga 103"},
+        ],
+        "truncated": False,
+    }
+
+
+def test_biblioteca_sem_cargas_conta_zero(tool, monkeypatch):
+    fn, case, _ = tool
+    sem_cargas = _system()
+    del sem_cargas.loads
+    install_fake_novomodelo(
+        monkeypatch, io=types.SimpleNamespace(load_case=lambda path: sem_cargas)
+    )
+    env = fn(str(case))
+    assert env["status"] == "ok"
+    assert env["counts"]["loads"] == 0
+    assert env["items"]["loads"] == {"entries": [], "truncated": False}
 
 
 def test_caso_invalido_vira_envelope(tool):

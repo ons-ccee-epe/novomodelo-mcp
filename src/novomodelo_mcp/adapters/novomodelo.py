@@ -131,6 +131,7 @@ def validate_deck_binding(
 #: Lista do `model.System` (o nome na resposta) → atributo de contagem, se houver.
 _SYSTEM_KINDS = {
     "buses": "n_buses",
+    "loads": None,
     "lines": "n_lines",
     "hydros": "n_hydros",
     "thermals": "n_thermals",

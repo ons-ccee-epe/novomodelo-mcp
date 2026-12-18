@@ -10,6 +10,12 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ## [Unreleased]
 
+### Added
+
+- O `case_summary` traz as cargas do caso em `counts.loads` e `items.loads` (`{id, name}` de
+  cada carga declarada em `system/loads.json`, novomodelo 0.24). Com o novomodelo-python
+  anterior à 0.24, que não lê cargas, `counts.loads` é 0.
+
 ## [0.23.0] - 2026-12-04
 
 ### Added
