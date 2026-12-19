@@ -45,8 +45,7 @@ def _compare(
     if out_dir:
         argv += ["--out-dir", out_dir]
     env = run_bridge(argv, settings=settings)
-    # compare sempre sai com código 0; o veredito está no envelope, não no exit.
-    if fmt == "html" and out_dir:
+    if fmt == "html" and out_dir and env.get("exit_code") == 0:
         attach_artifact(env, "report_dir", out_dir)
     return cap_bridge_envelope(env, settings)
 

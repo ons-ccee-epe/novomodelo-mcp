@@ -661,6 +661,19 @@ def test_bridge_compare_decomp_tolerancia(cliente, caso_bridge, rodada):
     _tem_status(cliente.chamar("bridge_compare_decomp", argumentos))
 
 
+def test_bridge_compare_decomp_html_so_anuncia_a_pasta_com_saida_zero(
+    cliente, caso_bridge, rodada, rascunho
+):
+    argumentos = {
+        "decomp_dir": str(_caso(caso_bridge, "decomp")),
+        "output_dir": rodada["output"],
+        "fmt": "html",
+        "out_dir": str(rascunho / "compare-decomp"),
+    }
+    e = cliente.chamar("bridge_compare_decomp", argumentos)
+    assert ("report_dir" in (e.get("artifacts") or {})) == (e.get("exit_code") == 0), e
+
+
 def test_bridge_compare_novomodelo_da_rodada_com_ela_mesma(cliente, rodada, rascunho):
     argumentos = {
         "baseline_output": rodada["output"],

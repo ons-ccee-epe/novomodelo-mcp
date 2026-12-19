@@ -42,6 +42,13 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
   tool, rode a linha do `path_hint` ou chame a tool com `modify_path=True`. Quem já
   instalou não é afetado.
 
+### Fixed
+
+- O `bridge_compare_newave`, o `bridge_compare_decomp` e o `bridge_compare_novomodelo` só
+  devolvem `artifacts.report_dir` quando o bridge sai com código 0. Com `fmt="html"` e
+  `out_dir`, uma recusa sai com 1 (`source-run-incomplete`) ou 2 (`case-deck-mismatch`) e
+  `status: error`, e a resposta ainda anunciava uma pasta sem relatório.
+
 ## [0.23.0] - 2026-12-04
 
 ### Added
