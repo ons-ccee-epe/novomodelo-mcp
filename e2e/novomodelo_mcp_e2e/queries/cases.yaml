@@ -97,14 +97,14 @@ cases:
   tags: [bridge, decomp, conversion]
 
 # Os decks mini não trazem os resultados do NEWAVE/DECOMP nem uma pasta output/: o
-# caso confere o erro do bridge com a assinatura atual (deck + saída da rodada).
+# bridge recusa pela fonte sem resultados (`source-run-incomplete`) antes de olhar a saída.
 - id: bridge-compare-newave-sem-saida
   query: Compare os resultados do NEWAVE em {caso:bridge_newave_mini} com a saída da rodada do novomodelo na pasta output desse mesmo caso
   expected:
     uses_mcp: true
     tool: bridge_compare_newave
     status: error
-    error_contains: "not found"
+    error_contains: "source-run-incomplete"
   tags: [bridge, newave, comparison, error]
 
 - id: bridge-compare-decomp-sem-saida
@@ -113,7 +113,7 @@ cases:
     uses_mcp: true
     tool: bridge_compare_decomp
     status: error
-    error_contains: "not found"
+    error_contains: "source-run-incomplete"
   tags: [bridge, decomp, comparison, error]
 
 # A mesma rodada como base e candidata: o bridge compara e avisa que as saídas são a mesma.

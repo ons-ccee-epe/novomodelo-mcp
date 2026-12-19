@@ -119,10 +119,10 @@ O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_
 - `case_summary(case_dir)`: o caso como o novomodelo o lê (`novomodelo.io.load_case`): contagens por tipo (`counts`) e `{id, name}` de cada item (`items`), com teto
 
 **Pós-rodada**
-- `bridge_compare_newave(newave_dir, output_dir, tolerance, fmt, out_dir)` / `bridge_compare_decomp(decomp_dir, output_dir, ...)`: compara resultados. `output_dir` é a pasta de **saída** do `novomodelo run` do caso convertido, não a pasta do caso. O `compare` sai com código 0 mesmo com divergência: o veredito está no envelope
+- `bridge_compare_newave(newave_dir, output_dir, tolerance, fmt, out_dir)` / `bridge_compare_decomp(decomp_dir, output_dir, ...)`: compara resultados. `output_dir` é a pasta de **saída** do `novomodelo run` do caso convertido, não a pasta do caso. O `compare` sai com código 0 mesmo com divergência: o veredito está no envelope; uma recusa sai com 1 (`source-run-incomplete`) ou 2 (`case-deck-mismatch`) e `status: error`
 - `bridge_compare_novomodelo(baseline_output, candidate_output, baseline_label, candidate_label, tolerance, fmt, out_dir)`: compara duas rodadas do novomodelo, da mesma versão ou de versões diferentes (`novomodelo-bridge compare novomodelo`); as duas pastas são de **saída**. Sem `out_dir`, os artefatos ficam em `<candidate_output>/version_comparison_artifacts/`
 - `bridge_export_dessem(decomp_dir, case_dir, output_dir, force, include_terminal, audit_csv)`: exporta a política de um caso resolvido para o `mapcut` e o `cortdeco` do DESSEM (`novomodelo-bridge export dessem`); `decomp_dir` é o deck DECOMP de que o caso foi convertido. Sem `output_dir`, os arquivos ficam em `<case_dir>/dessem_fcf/`; `force` sobrescreve uma exportação anterior e exige `NOVOMODELO_MCP_ALLOW_FORCE=1`
-- `bridge_dashboard(case_dir)`: dashboard HTML a partir da pasta do **caso** (grava `<case_dir>/dashboard.html` e devolve o caminho)
+- `bridge_dashboard(case_dir, output)`: dashboard HTML a partir da pasta do **caso** (grava `<case_dir>/dashboard.html` e devolve o caminho); o parquet de indicadores de vazão, gravado ao lado do HTML, vem em `summary.inflow_indicators`
 
 **Resultados**
 
@@ -130,7 +130,7 @@ O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_
 
 - `results_status(output_dir)`: status, bounds, gap, iterações, custo e `software_version` (lê os `metadata.json`)
 - `results_convergence(output_dir, tail)`: trajetória de convergência (`convergence.parquet`)
-- `results_list_entities(output_dir)`: entidades de simulação disponíveis
+- `results_list_entities(output_dir)`: entidades de simulação disponíveis; os passos forward do `exports.forward_passes` (`training/forward_passes/`) ficam fora e se leem com o `deck_sql`
 - `results_query(output_dir, entity, columns, group_by, agg, scenario, limit)`: consulta agregada da simulação
 - `results_stochastic(output_dir, hydro_id, stage, openings_stage)`: coeficientes do PAR(p) e árvore de aberturas do run (exige `exports.stochastic: true` no config.json do run)
 - `results_policy(output_dir, stage, policy_subdir)`: resumo da política treinada (cortes e cortes ativos por estágio; com `stage`, os cortes daquele estágio sem os coeficientes)

@@ -41,6 +41,20 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
   `~/.cargo/bin`, sem o PATH. Para usar o `novomodelo` no terminal depois de instalar pela
   tool, rode a linha do `path_hint` ou chame a tool com `modify_path=True`. Quem já
   instalou não é afetado.
+- As descrições do `bridge_dashboard`, dos `bridge_compare_*` e do `results_list_entities`
+  seguem o bridge e o novomodelo que o MCP pareia. O dashboard grava o parquet de
+  indicadores de vazão ao lado do HTML e o informa em `summary.inflow_indicators`; os
+  `compare` recusam com saída 2 um caso que não é o do deck e uma saída de outra conversão
+  do caso (`case-deck-mismatch`); os passos forward do `exports.forward_passes`, gravados em
+  `training/forward_passes/`, ficam fora do `results_list_entities` e se leem com o
+  `deck_sql`.
+
+### Fixed
+
+- O `bridge_compare_newave`, o `bridge_compare_decomp` e o `bridge_compare_novomodelo` só
+  devolvem `artifacts.report_dir` quando o bridge sai com código 0. Com `fmt="html"` e
+  `out_dir`, uma recusa sai com 1 (`source-run-incomplete`) ou 2 (`case-deck-mismatch`) e
+  `status: error`, e a resposta ainda anunciava uma pasta sem relatório.
 
 ## [0.23.0] - 2026-12-04
 

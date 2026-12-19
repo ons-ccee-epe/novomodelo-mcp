@@ -134,7 +134,11 @@ def register_results(mcp, settings: Settings) -> None:
 
     @mcp.tool(annotations=READ_ONLY)
     def results_list_entities(output_dir: str) -> dict[str, Any]:
-        """Lista as entidades de simulação disponíveis (hydros, costs, thermals, buses, ...)."""
+        """Lista as entidades de simulação disponíveis (hydros, costs, thermals, buses, ...).
+
+        Os passos forward que o `exports.forward_passes` grava em
+        `training/forward_passes/<entidade>/` não entram aqui: leia-os com o `deck_sql`.
+        """
         if err := ensure_in_workspace(output_dir, settings=settings) or R.folder_above_runs(
             output_dir
         ):
