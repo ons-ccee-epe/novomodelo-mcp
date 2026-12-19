@@ -40,6 +40,25 @@ def test_mensagens_que_so_diferem_nos_numeros_formam_um_grupo():
     assert hidro["examples"][0]["entity"] == "hydro 0"
 
 
+def test_aviso_que_cita_a_usina_pelo_nome_e_pelo_id_forma_um_grupo():
+    items = [
+        {
+            "kind": "ModelQuality",
+            "message": (
+                f'Hydro "{nome}" (id={i}): initial storage (storage_hm3 = {v}) lies above '
+                "the maximum storage"
+            ),
+            "entity": f'Hydro "{nome}" (id={i})',
+        }
+        for nome, i, v in [("FUNIL", 123, 716.664), ("LAJES", 124, 424.0182), ("FURNAS", 6, 9.5)]
+    ]
+    out = group_diagnostics(items, max_groups=10)
+    assert out["groups_total"] == 1 and out["total"] == 3
+    grupo = out["groups"][0]
+    assert grupo["count"] == 3
+    assert grupo["message_template"].startswith("Hydro … (id=…): initial storage")
+
+
 def test_mesmo_texto_com_kind_diferente_fica_em_grupos_separados():
     items = [{"kind": "a", "message": "x 1"}, {"kind": "b", "message": "x 2"}]
     assert group_diagnostics(items, max_groups=10)["groups_total"] == 2
