@@ -3,6 +3,206 @@ title: novomodelo changelog
 description: What changed in each novomodelo release, from 0.18.0 on.
 ---
 
+## 0.24.1
+
+Released 2026-12-22.
+
+### Added
+
+#### Inflow model
+
+- `modeling.inflow_residual.distribution = "lognormal_3p"` accepts `external`
+  and `historical` as the inflow scheme of `simulation.scenario_source`, with
+  a `sampled` or `replay` `simulation.selection`. The simulation takes the
+  series' inflows. Training with those schemes is still refused.
+
+#### Policy
+
+- `policy.boundary.cut_set` in `config.json`: `all` loads every cut of the
+  boundary pool, also those the source run deactivated; `active`, the default,
+  only the cuts it left active. The boundary summary of `novomodelo run` and
+  `novomodelo validate` counts the active cuts.
+
+#### Results and outputs
+
+- `exports.forward_passes` in `config.json` writes the forward passes of the
+  training iterations it selects (`last`, `every` or `list`) to
+  `training/forward_passes/`, in the layout of `simulation/`. It is refused when
+  `training.enabled` is false; a failed write stops the run.
+- `novomodelo run` writes cross-scenario statistics to `simulation/statistics/`
+  and, with `exports.forward_passes`, to `training/forward_passes/statistics/`.
+  A scenario missing an output file that other scenarios have fails the run.
+  Rerunning a phase replaces its earlier statistics.
+- `novomodelo statistics <CASE_DIR>` rebuilds `simulation/statistics/` and
+  `training/forward_passes/statistics/` from a run's outputs, without solving.
+- `exports.duals` in `config.json` picks the limit prices a run writes:
+  `default`, `selected` (the default plus `families`) or `all`. `selected` and
+  `all` need `simulation.enabled` or `exports.forward_passes`.
+- `simulation/anticipated_in_transit/`: the megawatts and the value of each
+  anticipated commitment between its decision and its delivery.
+- `direct_capacity_mw`, `reverse_capacity_mw` and `loading_percent` in
+  `exchanges`: the line's capacity in each direction for the block and its
+  loading in percent of that capacity.
+- The `novomodelo` and `novomodelo-mpi` binaries of the release archives and
+  installers print their terminal messages, `--help` text included, in
+  Portuguese. `cargo install` and `cargo build` give the English binary unless
+  passed `--features pt-br`.
+- `simulation/hydros` and `training/forward_passes/hydros` split each block's
+  spillage into `turbinable_spillage_m3s` and `non_turbinable_spillage_m3s`.
+  `spillage_energy_mw`, `turbinable_spillage_energy_mw` and
+  `non_turbinable_spillage_energy_mw` give the spillage and its parts in MW.
+
+### Changed
+
+#### Case files
+
+- **BREAKING:** `penalties.json`, `system/hydros.json` and `system/lines.json`
+  refuse a penalty cost of 0 or less. `turbined_cost`, `diversion_cost`,
+  `spillage_cost` and `curtailment_cost` may be 0, with no warning. Set a cost
+  above 0 or remove it to take the default. Refusals name entity and stage.
+- `scenarios/non_controllable_factors.json` and `scenarios/load_factors.json`
+  accept a block `factor` of `0.0`, which zeroes that block's limit; only a
+  negative or non-finite factor is refused.
+
+#### Results and outputs
+
+- **BREAKING:** `simulation/hydros` writes the plant's total inflow in each
+  block as `total_inflow_m3s` and no longer writes `inflow_m3s`, which repeated
+  `incremental_inflow_m3s`. Update readers of the file.
+- **BREAKING:** `simulation/hydros` gains a row per stage and hydro with a null
+  `block_id`, and `simulation/thermals` one per anticipated thermal. Values
+  that exist once per stage are only on that row, null on the block rows.
+  Update readers of these files.
+- **BREAKING:** `novomodelo validate` and `novomodelo run` messages cite a
+  hydro, thermal or bus once, by name and id, as in `Hydro "FURNAS" (id=6)`,
+  where they gave the id or the position in the file. Update readers that
+  match the message text.
+- **BREAKING:** `problem_dimensions.num_stages` in `training/metadata.json`
+  counts the study stages and no longer the `pre_study_stages`. Update readers
+  of the field.
+- `exchanges`, `thermals`, `hydros`, `hydro_bus_generation`, `in_transit`,
+  `anticipated_lanes` and `violations/generic` gain price columns after the
+  existing ones.
+- `training/dictionaries/variables.csv` and `forward_passes.csv` gain
+  `block_aggregation` and `entity_aggregation` columns after the existing ones.
+  They also document the statistics tables.
+
+### Removed
+
+- **BREAKING:** `scenarios.failed` in `simulation/metadata.json` and the failed
+  count of the `novomodelo run` simulation summary are removed. Update readers
+  of `simulation/metadata.json`.
+
+### Fixed
+
+#### Inflow model
+
+- **BREAKING:** `stochastic/inflow_seasonal_stats.parquet` and
+  `stochastic/load_seasonal_stats.parquet` repeated the input statistics under
+  the `external` scheme, or were empty or missing. Export them again before
+  reusing them in an `in_sample` study.
+- **BREAKING:** `stochastic/noise_openings.parquet` numbered its stages by
+  position, so its copy in `scenarios/` was refused in studies with study stage
+  ids other than 0 to n-1. Its `stage_id` now holds the declared study stage id.
+  Export it again before reusing it.
+
+#### Hydro plants
+
+- `novomodelo validate` and `novomodelo run` failed with "zero valid
+  hyperplanes" on some computed-FPHA plants whose storage cannot vary, and
+  fitted others with planes that depended on rounding. Results change for
+  them. A new warning names a plant whose generation barely varies with storage.
+- `novomodelo run` aborted in the simulation of a study with water travel time
+  and study stage ids other than 0 to n-1.
+
+#### Policy
+
+- `novomodelo run` under MPI could exit with code 4 instead of the failing
+  rank's code when loading the case or a policy, or writing a policy
+  checkpoint or the run outputs, failed. A failed run could also print no
+  error message.
+
+#### Results and outputs
+
+- **BREAKING:** `*_mwh` and `pumped_volume_hm3` in `simulation/` and
+  `training/forward_passes/` used wrong block hours with `pre_study_stages` or
+  study stage ids other than 0 to n-1. Results change: re-run such studies.
+  `pumped_volume_hm3` also moves in its last digits with pumping.
+- **BREAKING:** `training/dictionaries/bounds.parquet` gave study stages the ids
+  of other stages, and could leave out their per-block rows, in studies with
+  `pre_study_stages`. Results change: re-run such studies.
+- `novomodelo run` exited 0 and wrote `simulation/_SUCCESS` when a scenario's
+  simulation results could not be written. It now fails with exit code 2.
+- `novomodelo run` under MPI wrote each rank's simulation scenarios under its
+  own `--output` directory when the ranks did not share it. It now refuses such
+  a directory before solving.
+- `cargo install novomodelo-cli` failed to compile 0.24.0 on Windows.
+
+## 0.24.0
+
+Released 2026-12-22.
+
+Published to crates.io only, without release archives, installers or Python
+wheels. Its changes are listed under 0.24.1.
+
+## 0.23.2
+
+Released 2026-12-08.
+
+### Changed
+
+- `policy.boundary.path` needs only the source run's `manifest.bin` and the
+  `cuts/` file priced at the study's end date; `states/` and `basis/` are no
+  longer read. A missing file is named with what to copy.
+- The boundary summary of `novomodelo run` and `novomodelo validate` lists the
+  source-study ids whose cut coefficients are dropped on a line of its own. It
+  hides PAR-order differences under the `external` inflow scheme;
+  `novomodelo validate --json` still reports both.
+
+## 0.23.1
+
+Released 2026-12-06.
+
+### Changed
+
+#### Inflow model
+
+- **BREAKING:** `scenarios/inflow_seasonal_stats.parquet` must cover a filling
+  hydro from its `filling.start_stage_id`; add the missing rows.
+
+#### Hydro plants
+
+- **BREAKING:** `system/hydros.json` refuses a negative penalty cost; set it to
+  0 or more.
+- **BREAKING:** a filling hydro is refused when its `filling_min_rate_m3s`
+  cannot reach a `min_storage_hm3` that `constraints/hydro_bounds.parquet`
+  raises at the stage before its `entry_stage_id`. Raise the rate.
+- Filling targets in `system/hydros.json` now grow by `filling_min_rate_m3s`
+  from `filling.start_stage_id`. Results change for studies with filling hydros.
+- `diversion_cost` may be 0 in `penalties.json`, `system/hydros.json` and
+  `constraints/penalty_overrides_hydro.parquet`, without a warning.
+
+#### Policy
+
+- **BREAKING:** `policy.boundary` loads a source whose inflow lags name the
+  same seasonal periods as the study's, however the study's stages split them
+  (weeks, a partial month). Re-run or re-export boundary policies written by
+  an earlier version; a lag before the first stage is now checked.
+- `novomodelo validate --json` lists PAR-order differences between the boundary
+  source and the study in `report.par_order_differences` and names
+  `report.destination_inflow_scheme`. Such a difference no longer refuses the
+  load; `validate` and `run` print a count and a sample.
+
+### Removed
+
+- The warning for a filling hydro in `system/hydros.json` whose
+  `entry_stage_id` is after the last stage.
+
+### Fixed
+
+- A filling hydro in `system/hydros.json` whose `entry_stage_id` is after the
+  last stage could have its case refused or abort the run.
+
 ## 0.23.0
 
 Released 2026-12-03.

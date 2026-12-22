@@ -42,15 +42,16 @@ On Linux, the pre-built `novomodelo` executable needs a recent glibc and its
 installer needs `xz`; [Installation](/en/getting-started/installation/#supported-platforms)
 gives the versions and the crates.io install for older systems.
 
-### One version for every component
+### Component versions
 
-The server, the `novomodelo` executable, `novomodelo-python` and `novomodelo-bridge`
-share one version number: novomodelo-mcp `X.Y.Z` works with novomodelo `X.Y.Z`. The
-package pins novomodelo-bridge at that version, and the bridge pins
-`novomodelo-python` at it. A fix to the server
-alone is released as `X.Y.Z.postN`. Keep the `novomodelo` executable at the same
-version too: the solver loads only a policy written by the same version.
-[Version warnings](#version-warnings) reports any component that differs.
+novomodelo-mcp `X.Y.Z` works with novomodelo `X.Y.Z`: the `novomodelo` executable,
+`novomodelo-python` and the bundled documentation are at that version. The package
+pins novomodelo-bridge at one exact version, and that bridge pins `novomodelo-python`
+at `X.Y.Z`. The bridge's own version can differ from `X.Y.Z` in its patch number. A
+fix to the server alone, or to the bridge alone, is released as `X.Y.Z.postN`. Keep
+the `novomodelo` executable at `X.Y.Z` too: the solver loads only a policy written by
+the same version. [Version warnings](#version-warnings) reports any component that
+differs.
 
 ---
 
@@ -322,22 +323,26 @@ still finds the executable in `~/.cargo/bin`, the installer's default folder.
 
 When the `novomodelo` executable, `novomodelo-python` or novomodelo-bridge is
 missing, or one of them or the bundled documentation is at a version other than the
-server's, every tool response carries `version_warnings`: one line per component,
+one the server expects (`X.Y.Z` for the executable, `novomodelo-python` and the
+documentation, the server's pin for novomodelo-bridge), every tool response carries `version_warnings`: one line per component,
 with the commands that align it. The call still runs; the server's instructions ask the agent to tell
 the person and to offer to run the commands, with the person's consent.
 
-- A component **older** than the server is upgraded to the server's version: for
+- A component **older** than the version the server expects is upgraded to it: for
   the executable, the agent can call `install_novomodelo`, or the person runs the
   release installer of that version; for `novomodelo-python`, the bundled
   documentation and the package's own novomodelo-bridge,
   `uv tool install --force --compile-bytecode novomodelo-mcp==X.Y.Z`, which brings
   them along; for a novomodelo-bridge found through `NOVOMODELO_MCP_BRIDGE_BIN` or
-  on `PATH`, `uv tool install --force novomodelo-bridge==X.Y.Z`.
-- A component **newer** than the server has two ways out, because without a network
-  the server cannot tell whether a server of that version exists: install the server
-  of the component's version, if it is released
-  (`uv tool install --force --compile-bytecode novomodelo-mcp==X.Y.Z`), or bring the
-  component back to the server's version. For the executable and novomodelo-bridge,
+  on `PATH`, `uv tool install --force novomodelo-bridge==<pin>`, where `<pin>` is the
+  server's bridge pin.
+- A component **newer** than the version the server expects has two ways out,
+  because without a network the server cannot tell whether a matching server exists:
+  install a newer server, if one is released, or bring the component back to the
+  version the server expects. For the executable, `novomodelo-python` and the
+  documentation, the newer server is the one of the component's version
+  (`uv tool install --force --compile-bytecode novomodelo-mcp==X.Y.Z`), and for
+  novomodelo-bridge it is one that pins that bridge version. For the executable and novomodelo-bridge,
   the warning ends with the release notes of the component's version: its changes,
   when a `server_info` call in the same running server fetched them in the last six
   hours, or else a link to the notes.
@@ -349,7 +354,8 @@ topic subheadings included, with every item that starts with `BREAKING:` first,
 whatever its section; the list is capped in length. It also gives a link to the
 notes and no command of their own: installing one component alone would put it out
 of step with the others, so the note says to install the server of that version once
-it is released, which brings every component along. For a newer server it gives the
+it is released, or for novomodelo-bridge a server that pins that bridge version,
+which brings every component along. For a newer server it gives the
 install command, `uv tool install --force --compile-bytecode novomodelo-mcp==X.Y.Z`,
 and the link to the release notes.
 

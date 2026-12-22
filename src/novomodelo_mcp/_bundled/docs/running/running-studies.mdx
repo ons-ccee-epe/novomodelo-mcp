@@ -163,11 +163,11 @@ Execution
   Threads:   1 rayon thread
 Loading case: my_study
 Setup
-  Load:            43ms
+  Load:            2ms
   Stochastic fit:  0ms
   Production fit:  0ms
   Evaporation fit: 0ms
-  Broadcast:       1ms
+  Broadcast:       0ms
 Hydro models
   Production:    1 constant
   Evaporation:   0 linearized, 1 without
@@ -178,38 +178,40 @@ Model provenance
   Correlation:     n/a
   Opening tree:    estimated
 Training   starting... (max 128 iterations)
-Training   1/128 iter  LB: 1.22821e7  UB: 2.12369e7  gap: 72.91002%  fwd: 2ms / bwd: 2ms  [00:00:00 < 00:00:00]
-Training   128/128 iter  LB: 2.06161e7  UB: 5.79592e5  gap: -97.18865%  fwd: 0ms / bwd: 0ms  [00:00:00]
-Training complete in 0.2s (128 iterations, iteration_limit)
+Training   1/128 iter  LB: 1.22821e7  UB: 2.12369e7  gap: 72.91002%  fwd: 2ms / bwd: 1ms  [00:00:00 < 00:00:00]
+Training   128/128 iter  LB: 2.06161e7  UB: 5.79592e5  gap: -97.18865%  fwd: 0ms / bwd: 2ms  [00:00:00]
+Training complete in 0.5s (128 iterations, iteration_limit)
   Lower bound:  2.06161e7 $/stage
   Upper bound:  5.79592e5 +/- 0.00000e0 $/stage
   Gap:          -97.18865% (started at 72.91002%)
   Policy rows:  384 active / 384 generated
   LP solves:    5632 (5632 first-try, 0 retried, 0 failed)
-  Avg iter:     2ms
-  Time split:   Forward  2ms (<1%)   solve 2ms · wait 0ms (0% of phase)
-                Backward 41ms (19%)   solve 41ms · wait 0ms (0% of phase)
-                Serial   171ms (80%)   bound 8ms · selection 0ms · other 163ms
+  Avg iter:     4ms
+  Time split:   Forward  7ms (1%)   solve 7ms · wait 0ms (0% of phase)
+                Backward 249ms (48%)   solve 249ms · wait 0ms (0% of phase)
+                Serial   259ms (50%)   bound 63ms · selection 0ms · other 196ms
 Writing training outputs...
-Output written to my_study/output/ (0.0s)
+Output written to my_study/output/ (0.1s)
 Simulation starting... (100 scenarios across 1 ranks × 1 threads)
-Simulation 1/100 scenarios  LP: 0.6ms avg  [00:00:00 < 00:00:00]
-Simulation 100/100 scenarios  LP: 0.3ms avg  [00:00:00]
-Simulation complete in 0.4s (100 scenarios)
-  Completed: 100  Failed: 0
+Simulation 1/100 scenarios  LP: 0.8ms avg  [00:00:00 < 00:00:00]
+Simulation 100/100 scenarios  LP: 0.8ms avg  [00:00:00]
+Simulation complete in 0.7s (100 scenarios)
+  Completed: 100
   Expected cost: 1.28652e7 +/- 5.74102e6 (std: 2.92909e7)
   LP solves:    400 (400 first-try, 0 retried, 0 failed)
-  Avg/scenario: 0.005s
-  Time split:   Solver 114ms (24%)
-                Other  361ms (76%)
+  Avg/scenario: 0.007s
+  Time split:   Solver 307ms (42%)
+                Other  431ms (58%)
 Writing simulation outputs...
 Output written to my_study/output/ (0.0s)
+Writing simulation statistics...
+Statistics written to my_study/output/simulation/statistics/ (4.1s)
 ```
 
 Each phase prints a summary to stdout with:
 
 - **Training**: iteration count and how training ended, bounds, gap, policy rows, solves, time
-- **Simulation** (when enabled): scenarios requested, completed, failed
+- **Simulation** (when enabled): scenario count and how many completed, expected cost, solves, time
 - **Output directory**: an `Output written to <dir>/` line after each phase that writes outputs, carrying the path exactly as passed to `--output` (or the `<CASE_DIR>/output/` default) — a relative `--output` path is printed relative, not resolved to an absolute path
 
 The scaffold runs one forward pass per iteration, so each upper bound is the cost of
@@ -323,20 +325,20 @@ only the `Threads` line and each phase's completion line. The times are from one
 ```text
 $ novomodelo run my_study --threads 1
   Threads:   1 rayon thread
-Training complete in 2.8s (128 iterations, iteration_limit)
-Simulation complete in 5.1s (1000 scenarios)
+Training complete in 6.6s (128 iterations, iteration_limit)
+Simulation complete in 12.5s (1000 scenarios)
 
 $ novomodelo run my_study --threads 4
   Threads:   4 rayon threads
-Training complete in 1.8s (128 iterations, iteration_limit)
-Simulation complete in 2.6s (1000 scenarios)
+Training complete in 4.1s (128 iterations, iteration_limit)
+Simulation complete in 6.5s (1000 scenarios)
 ```
 
 `--threads` sets the worker threads of each process (each MPI rank). It takes an
 integer of at least `1` and defaults to `1`. The pool solves the forward-pass,
 backward-pass, and simulation LPs in parallel, so speedup is bounded by the
 parallel work available: the forward passes per iteration, the trial points of the
-backward pass, and the simulation scenarios. In the excerpt, training runs about 1.6 times as fast on four threads and simulation about twice as fast: on this case the LP solves take most of each phase's wall time, and they run in parallel. See
+backward pass, and the simulation scenarios. In the excerpt, training runs about 1.6 times as fast on four threads and simulation about 1.9 times as fast: on this case the LP solves take most of each phase's wall time, and they run in parallel. See
 [Performance and Tuning](/en/running/performance/#parallel-execution-model) for the execution model.
 
 ### Communication Backend
@@ -403,10 +405,6 @@ cp "$S/noise_openings.parquet" "$S/inflow_seasonal_stats.parquet" \
    "$S/inflow_ar_coefficients.parquet" "$S/inflow_annual_component.parquet" \
    my_case/scenarios/
 ```
-
-The exported `noise_openings.parquet` numbers its stages by 0-based position,
-so the copied tree loads only when the case's declared stage ids are 0, 1, 2,
-…; with other stage ids the load refuses it.
 
 Keep `inflow_annual_component.parquet` in the copy even when it holds no rows:
 without it, a model with an annual component is read back as a classical

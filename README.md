@@ -17,11 +17,11 @@ uv tool install --compile-bytecode novomodelo-mcp
 ```
 
 O pacote traz a biblioteca `novomodelo-python` e as docs da mesma versão, e o
-`novomodelo-bridge` dessa versão ou de um patch só dele. O executável `novomodelo` é
-instalado à parte, na mesma versão: peça ao agente "instale o executável do novomodelo"
-(tool `install_novomodelo`, que usa o instalador oficial da release e confere o SHA-256), ou
-use o instalador da [release](https://github.com/ons-ccee-epe/novomodelo/releases) da
-versão do MCP.
+`novomodelo-bridge` que fixa essa biblioteca, com o patch do próprio bridge. O executável
+`novomodelo` é instalado à parte, na mesma versão: peça ao agente "instale o executável do
+novomodelo" (tool `install_novomodelo`, que usa o instalador oficial da release e confere
+o SHA-256), ou use o instalador da
+[release](https://github.com/ons-ccee-epe/novomodelo/releases) da versão do MCP.
 
 Requisitos: Python 3.12 ou mais novo e [`uv`](https://docs.astral.sh/uv/). Os requisitos do
 executável por sistema estão na página de instalação das

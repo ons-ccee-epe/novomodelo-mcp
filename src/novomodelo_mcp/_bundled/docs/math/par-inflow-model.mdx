@@ -228,6 +228,8 @@ For a standard-normal $\varepsilon_t$, $\hat{z}_h$ has mean $p_h$ and standard d
 
 Where $p_h \le 0$, or $p_h$ is so close to zero that $(\sigma_{m(t)} / p_h)^2$ overflows, the hydro takes the Gaussian residual $\sigma_{m(t)} \cdot \varepsilon_t$ at that solve, and [inflow non-negativity](/en/math/inflow-nonnegativity) treats a negative $\hat{z}_h$ as under the Gaussian residual. At $\sigma_{m(t)} = 0$, $\hat{z}_h = p_h$.
 
+A simulation that reads external or historical scenarios takes the Gaussian residual $\sigma_{m(t)} \cdot \varepsilon_t$ at every hydro and solve: the noise of those scenarios is inverted through that term ([Scenario Generation §4.3](/en/math/scenario-generation#43-noise-inversion-for-external-and-historical-scenarios)), so the simulation realizes the inflows of the scenarios.
+
 The residual depends on the incoming lags through $p_h$. The cut coefficients on the lags hold the residual at its trial-point value (the chain rule of [PAR(p) Folding](/en/math/par-folding) carries no derivative of the transform), so, as with the truncation amount of [Inflow Non-Negativity §7](/en/math/inflow-nonnegativity#7-truncation-and-the-lower-bound), each cut is tight at its trial point, but the lower bound is not guaranteed to stay below the optimal value, and it can exceed the upper bound.
 
 ## 3. Estimation
@@ -1113,12 +1115,12 @@ The entire `output/stochastic/` directory is written **only when the case sets `
 
 | File | Role |
 | ---- | ---- |
-| `output/stochastic/inflow_seasonal_stats.parquet` | The seasonal statistics the run used, fitted or read from `scenarios/`, same schema as the input file — written on every stochastic export. |
+| `output/stochastic/inflow_seasonal_stats.parquet` | The seasonal statistics the run used, fitted, read from `scenarios/` or, for a hydro with AR order 0 and no annual component under the `external` scheme, taken from the external scenario file, same schema as the input file — written on every stochastic export. |
 | `output/stochastic/inflow_ar_coefficients.parquet` | The AR coefficients the run used, fitted or read from `scenarios/`, same schema as the input file — written on every stochastic export. |
 | `output/stochastic/inflow_annual_component.parquet` | The PAR(p)-A annual triple the run used, fitted or read from `scenarios/` — written on every stochastic export; it carries rows only for the stage models with an annual term (a classical PAR(p) model has none), so it can hold no rows. |
 | `output/stochastic/fitting_report.json` | Per-hydro summary of the selected AR order and coefficients, a human-readable complement to the parquet outputs above — written only when Novomodelo estimated part or all of the inflow model (its seasonal statistics, its AR coefficients or both) from `inflow_history.parquet`. |
 | `output/stochastic/correlation.json` | Round-trip export of the resolved correlation model, in the same schema as the `scenarios/correlation.json` input. |
-| `output/stochastic/noise_openings.parquet` | The backward-pass opening tree actually used during training, exported when `exports.stochastic: true`. To replay it on a subsequent run, follow [Running Studies — Round-trip workflow](/en/running/running-studies/#round-trip-workflow), which covers the copy into `scenarios/noise_openings.parquet` and the `openings` declaration; the copy loads only when the case's declared stage ids are 0, 1, 2, … (the export numbers stages by 0-based position, and the load refuses other ids) — see [Scenario Generation](/en/math/scenario-generation) for the opening-tree mechanics themselves (out of scope here). |
+| `output/stochastic/noise_openings.parquet` | The backward-pass opening tree actually used during training, exported when `exports.stochastic: true`. To replay it on a subsequent run, follow [Running Studies — Round-trip workflow](/en/running/running-studies/#round-trip-workflow), which covers the copy into `scenarios/noise_openings.parquet` and the `openings` declaration. The exported `stage_id` is the declared study-stage id, the id the input file requires. See [Scenario Generation](/en/math/scenario-generation) for the opening-tree mechanics themselves (out of scope here). |
 
 For the complete output schema (columns, types, file layout), see the
 [Output Format](/en/reference/output/) reference page.
@@ -1162,17 +1164,17 @@ The closure sets $r_m^2 = 1 - \sum_\ell \psi^*_{m,\ell}\rho_m(\ell)$, the standa
 **Supplied coefficients: the stationarity gate.** A case that supplies `inflow_ar_coefficients.parquet` is checked by the PAR stationarity gate, which rejects a season whose $r_m^2$ is at or below `1e-12` (its other checks are listed in the Inputs & Outputs tab):
 
 ```text
-Hydro {hydro_id} season {season}: PAR stationarity gate rejected inflow_ar_coefficients.parquet -- implied residual variance r² = {r_squared} is at or below the numerical floor
+Hydro "{name}" (id={hydro_id}) season {season}: PAR stationarity gate rejected inflow_ar_coefficients.parquet -- implied residual variance r² = {r_squared} is at or below the numerical floor
 ```
 
 **Every load path: the derivation guard.** After the model is assembled, the closure derivation of $r_m$ runs whatever the origin of the coefficients. It rejects the load when the closure system is singular, and when a derived $r_m$ is non-finite, which a negative implied variance $r_m^2$ produces:
 
 ```text
-residual_std_ratio closure is singular for hydro_id={hydro_id}
+residual_std_ratio closure is singular for Hydro "{name}" (id={hydro_id})
 ```
 
 ```text
-derived residual_std_ratio is non-finite for hydro_id={hydro_id} season={season}: the coefficients imply a non-stationary process (implied residual variance 1 - sum(psi*rho) is negative)
+derived residual_std_ratio is non-finite for Hydro "{name}" (id={hydro_id}) season={season}: the coefficients imply a non-stationary process (implied residual variance 1 - sum(psi*rho) is negative)
 ```
 
 In the gate and non-finite messages `season` counts from 0: on a single-resolution season map it is the season's position in calendar order; on a map that layers resolutions, or without a map, it is the rank of the season's id among the season ids of the case. It equals the season `id` when the ids run $0, 1, 2, \ldots$ in calendar order.

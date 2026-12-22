@@ -4,11 +4,13 @@ As mudanças do novomodelo-mcp que alguém usando o servidor percebe ficam neste
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e o
 projeto adota o [Versionamento Semântico](https://semver.org/lang/pt-BR/). O MCP
-`X.Y.Z` pareia com o novomodelo `X.Y.Z` e com o novomodelo-bridge `X.Y.Z` ou um patch só
-dele; uma correção só do MCP, ou um patch só do bridge depois do release do MCP, vira
-`X.Y.Z.postN`.
+`X.Y.Z` pareia com o novomodelo `X.Y.Z` e com o novomodelo-bridge `X.Y.W` que fixa a
+novomodelo-python `X.Y.Z`, em que `W` é o patch do próprio bridge. Uma correção só do MCP,
+ou um patch só do bridge depois do release do MCP, vira `X.Y.Z.postN`.
 
 ## [Unreleased]
+
+## [0.24.1] - 2026-12-22
 
 ### Added
 
@@ -32,6 +34,20 @@ dele; uma correção só do MCP, ou um patch só do bridge depois do release do 
 
 ### Changed
 
+- O MCP pareia com o novomodelo 0.24.1 e o novomodelo-bridge 0.24.0. As docs embutidas
+  são as da 0.24.1, e as páginas `changelog/novomodelo` e `changelog/novomodelo-bridge`
+  trazem as seções até a 0.24.1 do novomodelo e até a 0.24.0 do bridge. O novomodelo
+  0.24.0 saiu só no crates.io, e as mudanças dele estão na seção da 0.24.1.
+- **Para quem atualiza da 0.23:** `uv tool upgrade novomodelo-mcp`, fechar e abrir o
+  cliente e atualizar o executável `novomodelo` para a 0.24.1: peça ao agente "instale o
+  executável do novomodelo", como o aviso de versão indica. Os resultados mudam: converta
+  de novo os casos NEWAVE e DECOMP, porque o bridge 0.24 dá a cada hidrelétrica, térmica,
+  barra e estação de bombeamento o código do deck como id, e rode-os com a 0.24.1 antes de
+  comparar ou exportar. O `simulation/hydros` grava a afluência total em
+  `total_inflow_m3s` e não grava mais `inflow_m3s`. O `penalties.json`, o
+  `system/hydros.json` e o `system/lines.json` recusam custo de penalidade 0 ou negativo,
+  e só o `turbined_cost`, o `diversion_cost`, o `spillage_cost` e o `curtailment_cost`
+  aceitam 0.
 - O `install_novomodelo` não altera mais o perfil do shell nem o PATH do usuário: o
   instalador oficial roda com `NOVOMODELO_CLI_NO_MODIFY_PATH=1`. O parâmetro novo
   `modify_path=True` devolve a decisão ao instalador, e o plano mostra em `modifies_path`

@@ -38,7 +38,7 @@ In the methodology, the cut's storage coefficient is called the marginal value o
 
 ## How to read the water value in the results
 
-- The `water_value_per_hm3` column of `simulation/hydros/` holds each plant's water value. In a chronological stage, each block carries its own block's value; in a parallel stage, every block carries the stage row's value.
+- The `water_value_per_hm3` column of `simulation/hydros/` holds each plant's water value. In a parallel stage it is on the stage row, whose `block_id` is null. In a chronological stage it is on the block rows, each with its own block's value, and the stage row holds no water value.
 - To aggregate a chronological stage, weight the blocks by their hours.
 - The value is zero or negative whenever one extra hm³ reduces the cost, because the water displaces thermal generation or deficit, now or later. A larger magnitude means scarcer water, which the solver preserves for later stages; a value near zero means an abundant reservoir.
 - A positive value appears when the extra water can only leave the reservoir at a cost, for example through a spillage penalty.

@@ -21,9 +21,16 @@ novomodelo [--color <WHEN>] <SUBCOMMAND> [OPTIONS]
 | ---------- | ---------------------------------- | -------------------------------------------------------------- |
 | `init`     | `novomodelo init [OPTIONS] [DIRECTORY]` | Scaffold a new case directory from an embedded template        |
 | `run`      | `novomodelo run <CASE_DIR> [OPTIONS]`   | Load, train, simulate, and write results                       |
+| `statistics` | `novomodelo statistics <CASE_DIR> [OPTIONS]` | Rebuild the statistics trees of an existing run directory without solving |
 | `validate` | `novomodelo validate <CASE_DIR>`        | Validate a case directory and print a diagnostic report        |
 | `schema`   | `novomodelo schema <COMMAND>`           | Manage JSON Schema files for case directory input types        |
 | `version`  | `novomodelo version`                    | Print version, solver backend, and build information           |
+
+:::note[Portuguese output]
+The commands and flags are the same in the English and Portuguese builds. To build the
+binary that prints in Portuguese, see
+[Portuguese (pt-BR) build](/en/getting-started/installation/#portuguese-pt-br-build).
+:::
 
 ---
 
@@ -72,6 +79,7 @@ Executes the full solve lifecycle for a case directory:
 2. **Train** — trains an SDDP policy using the configured stopping rules
 3. **Simulate** — (optional) evaluates the trained policy over simulation scenarios
 4. **Write** — writes all output files to the results directory
+5. **Statistics** — writes the statistics trees of the phases the run completed; [`novomodelo statistics`](#novomodelo-statistics) rebuilds them
 
 Whether simulation runs is controlled by `simulation.enabled` in `config.json`.
 Stochastic artifact export is controlled by `exports.stochastic` in `config.json`.
@@ -131,7 +139,7 @@ mpiexec -np 4 novomodelo-mpi run /data/cases/hydro_study
 ### Output format
 
 `novomodelo run` writes its report to stdout: the banner, the execution and setup
-blocks, the progress lines, and the training and simulation summaries. Warnings
+blocks, the progress lines, the training and simulation summaries, and for each statistics tree a start line and a `Statistics written to` line with its elapsed time. Warnings
 and errors go to stderr. On an interactive terminal the progress bars draw on
 stderr instead; when stderr is not a terminal (redirected, piped, or under an MPI
 launcher), progress is one appended line per iteration and per simulation update
@@ -153,6 +161,28 @@ Training complete in 4m 12s (42 iterations, converged at iter 38)
   Time split:   Forward  2m 51s (68%)   solve 2m 40s · wait 14.0s (8% of phase)
                 Backward 1m 9s (27%)   solve 58.0s · wait 7.0s (10% of phase)
                 Serial   12.0s (5%)   bound 4.0s · selection 2.0s · allreduce 1.0s · sync 500ms · other 4.5s
+```
+
+The `Policy rows` line counts the rows active in the pool when training ends
+and the rows generated over the run. Two parts appear only in some runs. A run
+that loaded rows at its start, from the policy a `warm_start` run reads or from
+`policy.boundary`, splits the generated count into the rows it generated and the
+rows it loaded
+([`row_pool.total_loaded`](/en/reference/output/metadata/#trainingmetadatajson)).
+The loaded part is labelled `loaded boundary` for rows loaded under
+`warm_start` too. A run of the `dynamic` selection method that made lazy solves
+ends the line with the mean active rows per stage and adds a `Rows in LP/solve`
+line, which gives the mean and the largest number of rows a lazy solve loaded,
+and the number of lazy solves. A `warm_start` run over the 384 rows of a first
+1dtoy run, and a 1dtoy run of the `dynamic` method:
+
+```
+  Policy rows:  768 active / 768 generated (384 this run + 384 loaded boundary)
+```
+
+```
+  Policy rows:  384 active / 384 generated  (mean 96.0 active/stage)
+  Rows in LP/solve:  mean 12.7, max 50  (over 4318 solves)
 ```
 
 The `Gap` line adds, in parentheses, the gap of the first iteration when its
@@ -184,9 +214,6 @@ jq '{status, bounds}' /data/cases/hydro_study/output/training/metadata.json
 
 # Extract the training termination reason
 jq -r '.convergence.termination_reason' /data/cases/hydro_study/output/training/metadata.json
-
-# When simulation ran, fail a CI job if a scenario's output could not be written
-[ "$(jq -r '.scenarios.failed' /data/cases/hydro_study/output/simulation/metadata.json)" = "0" ] || exit 1
 ```
 
 From Python, `novomodelo.results.load_results(output_dir)` returns both metadata
@@ -200,6 +227,35 @@ mapping, the key SLURM flags, and PMI selection are covered in full on the
 [HPC & Cluster Deployment](/en/running/hpc-deployment/#running-under-slurm) page,
 alongside how to obtain or build the MPI-enabled binary and a worked AWS
 ParallelCluster reference architecture.
+
+---
+
+## `novomodelo statistics`
+
+Rebuilds the statistics trees of an existing run directory without solving: [`simulation/statistics/`](/en/reference/output/simulation/#simulationstatistics) when `simulation/_SUCCESS` exists, and [`training/forward_passes/statistics/`](/en/reference/output/training/#statistics) when `training/_SUCCESS` exists and `training/forward_passes/metadata.json` commits at least one iteration. A tree whose source is missing is skipped with a line on stdout, such as `training/forward_passes/ not found: skipped`. The rebuilt files have the bytes that the run which wrote the sources wrote or would have written. Under MPI, rank 0 rebuilds the trees, the other ranks wait for it, and every rank exits with the same code.
+
+### Arguments
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `<CASE_DIR>` | Path | Path to the case directory the run was made from |
+
+### Options
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--output <DIR>` | Path | `<CASE_DIR>/output/` | Run directory whose statistics trees are rebuilt |
+| `--threads <N>` | integer | `1` | Number of worker threads of the statistics step. Must be `1` or more. |
+| `--comm-backend <WHICH>` | `auto` \| `local` \| `mpi` | `auto` | Communication backend, as for [`novomodelo run`](#novomodelo-run) |
+| `--quiet` | flag | off | Suppress the skip lines and the timing lines, so stdout stays empty. Errors still go to stderr |
+
+A directory with neither source exits `2` with `error: I/O error in <DIR>: no completed simulation or training with a forward-pass export under <DIR>`, followed by a hint line. A SIGTERM or SIGINT during the step exits `5`, and the tree being written has no `_SUCCESS`.
+
+### Examples
+
+```bash
+novomodelo statistics /data/cases/hydro_study --threads 8
+```
 
 ---
 
@@ -226,14 +282,19 @@ operating stage prints:
 ```
 Valid case: 1 buses, 1 hydros, 2 thermals, 0 lines
 Validation: 0 errors, 1 warnings in my_study
-warning: boundary_conditions.json (Hydro 0): Hydro 0: initial storage (storage_hm3 = 83.222) lies below the minimum storage (200) at the end of stage 0, its first operating stage; that stage must reach it from its own inflow
+warning: boundary_conditions.json: Hydro "UHE1" (id=0): initial storage (storage_hm3 = 83.222) lies below the minimum storage (200) at the end of stage 0, its first operating stage; that stage must reach it from its own inflow
 ```
 
 [`ModelQuality`](/en/reference/error-codes/#modelquality) lists the
 initial-storage warnings.
 When `config.json` configures a boundary policy and the run trains, a
-`boundary policy priced at <date>` line and a one-line reconciliation summary
-follow.
+`boundary policy priced at <date>: N cuts, M active` line and a one-line reconciliation summary
+follow; then, when the load drops source slots, a `boundary reconciliation:`
+line names them by family and source-study id, and, when the boundary source
+and the study differ in a PAR order and the study's training inflow scheme is
+not `external`, the count of such hydro-season pairs and a sample of them
+follow
+([Compatibility requirements](/en/running/policy-management/#compatibility-requirements)).
 
 On failure, novomodelo prints a `Validation: N errors, 0 warnings in <dir>` summary
 followed by each error as an `error:`-prefixed line, and exits as
@@ -242,10 +303,12 @@ followed by each error as an `error:`-prefixed line, and exits as
 which also prints the I/O error on stderr. A case directory that does not
 exist is reported on stderr without the summary.
 
-When `config.json` configures `policy.boundary` and the run trains, `novomodelo validate` loads and
-reconciles that boundary policy, as `novomodelo run` does, including the
+When `config.json` configures `policy.boundary`, `novomodelo validate` reads the
+checkpoint and selects the pool priced at the boundary date while it builds the
+study, whether or not the run trains. When the run trains, it also loads and
+reconciles that pool, as `novomodelo run` does, including the
 [version gate](/en/running/policy-management/#version-gate). A refusal exits `1`,
-as does a boundary checkpoint that cannot be read. Under `--json`, a refusal
+as does a boundary checkpoint that cannot be found or read. Under `--json`, a refusal
 and an unreadable checkpoint both report phase `BoundaryReconciliationError`;
 see
 [Policy-load errors](/en/reference/error-codes/#policy-load-errors).
@@ -320,7 +383,7 @@ codecs an input Parquet file may use, host architecture, and build profile.
 ### Output lines
 
 ```
-novomodelo   v0.23.0
+novomodelo   v0.24.1
 solver: HiGHS 1.13.1
 comm:   local
 codecs: zstd, snappy, gzip, lz4
@@ -352,11 +415,11 @@ None.
 | Code | Category   | Cause                                                                                                                |
 | ---- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
 | `0`  | Success    | The command completed without errors                                                                                 |
-| `1`  | Validation | A refused case or policy under either subcommand: an error collected into the validation report; a `config.json` rule, the `policy.path` guards included; a study-setup refusal (stochastic model, solver profile, admission gate); a refused policy (another software or version, format, state, graph, cost scale); a missing policy directory or a missing or undecodable checkpoint file; a refused or unreadable `policy.boundary` checkpoint; a refusal met while training (thread count, cut-wire version) |
-| `2`  | I/O or usage | A case directory that does not exist (both subcommands); a policy checkpoint the operating system refuses to read; a stochastic input that cannot be read, such as a declared opening-tree file that is absent; a disk-full or other filesystem failure while writing the policy checkpoint or the training or simulation results after training starts, except the write of one simulation scenario's results, which is logged and leaves the exit code `0` (`novomodelo run`); or a command-line usage error — an unknown subcommand or option, a missing subcommand or argument, a conflicting argument, or an invalid option value — reported by the argument parser before any file is read |
+| `1`  | Validation | A refused case or policy under `novomodelo run` or `novomodelo validate`, or a refused case under `novomodelo statistics`: an error collected into the validation report; a `config.json` rule, the `policy.path` guards included; a study-setup refusal (stochastic model, solver profile, admission gate); a refused policy (another software or version, format, state, graph, cost scale); a missing policy directory or a missing or undecodable checkpoint file; a refused or unreadable `policy.boundary` checkpoint; a refusal met while training (thread count, cut-wire version) |
+| `2`  | I/O or usage | A case directory that does not exist (every subcommand); a run directory with no source of statistics (`novomodelo statistics`); a policy checkpoint the operating system refuses to read; a stochastic input that cannot be read, such as a declared opening-tree file that is absent; a disk-full or other filesystem failure while writing the policy checkpoint or the training or simulation results after training starts; or a command-line usage error — an unknown subcommand or option, a missing subcommand or argument, a conflicting argument, or an invalid option value — reported by the argument parser before any file is read |
 | `3`  | Solver     | An infeasible LP or a solver failure, in training or in simulation, or a solver backend that cannot be initialized |
 | `4`  | Internal   | A communication failure, an unexpected channel closure, or another internal fault; under `novomodelo validate` also the load error that escapes the validation report, an AR-coefficient count mismatch (`novomodelo run`: `1`) |
-| `5`  | Stopped    | `novomodelo run` only: a SIGTERM or SIGINT during training stopped the run at an iteration boundary after writing the training outputs and the checkpoint; the simulation is skipped ([Stopping Rules — Shutdown Requests](/en/math/stopping-rules/#shutdown-requests)) |
+| `5`  | Stopped    | `novomodelo run` and `novomodelo statistics`: a SIGTERM or SIGINT during training stopped the run at an iteration boundary after writing the training outputs and the checkpoint, and the simulation and the statistics step are skipped ([Stopping Rules — Shutdown Requests](/en/math/stopping-rules/#shutdown-requests)); or a SIGTERM or SIGINT during the statistics step stopped it at its next tile, and the tree it was writing has no `_SUCCESS` |
 | `101` | Panic     | An internal fault that panicked; the panic message goes to stderr. Under MPI, the rank that panics prints `rank {rank}: panicked; aborting the MPI job` and aborts the whole job with this code ([Runtime errors](/en/reference/error-codes/#runtime-errors)) |
 
 A dangling reference (an entity ID that refers to a non-existent entity) surfaces

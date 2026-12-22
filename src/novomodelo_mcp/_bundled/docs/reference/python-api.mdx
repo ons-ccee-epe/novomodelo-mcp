@@ -9,7 +9,7 @@ Conventions used by every entry:
 
 - Paths accept `str` or `pathlib.Path`.
 - The package runs in a single process. It never initialises MPI, and it releases the GIL (Python's global interpreter lock) while the solver computes.
-- Diagnostics go to the `novomodelo` logger (`logging.getLogger("novomodelo")`): the simulation-write, stochastic-export and policy-validation warnings, and the warning that a resumed checkpoint has no iteration left, at `WARNING`, and the boundary-cut summary lines at `INFO`. The package installs no handler, so without a logging configuration the warnings reach `sys.stderr` through Python's last-resort handler and the `INFO` lines are not shown. An exception raised inside a logging call goes to `sys.unraisablehook`. The warnings that the engine logs during setup or training, which `novomodelo run` prints as `WARN` lines on stderr, do not reach Python.
+- Diagnostics go to the `novomodelo` logger (`logging.getLogger("novomodelo")`): the stochastic-export and policy-validation warnings, and the warning that a resumed checkpoint has no iteration left, at `WARNING`, and the boundary-cut summary lines and the start and elapsed lines of each statistics tree at `INFO`. The package installs no handler, so without a logging configuration the warnings reach `sys.stderr` through Python's last-resort handler and the `INFO` lines are not shown. An exception raised inside a logging call goes to `sys.unraisablehook`. The warnings that the engine logs during setup or training, which `novomodelo run` prints as `WARN` lines on stderr, do not reach Python.
 - Each heading is the qualified name of a symbol and is the anchor of that entry (`#novomodelostudytrain` for `novomodelo.Study.train`).
 
 ## `novomodelo`
@@ -20,7 +20,7 @@ Conventions used by every entry:
 __version__: str
 ```
 
-The package version string, for example `0.23.0`.
+The package version string, for example `0.24.1`.
 
 ### `novomodelo.version_info`
 
@@ -39,7 +39,7 @@ print(novomodelo.version_info())
 ```
 
 ```text
-{'version': '0.23.0', 'solver': 'HiGHS 1.13.1', 'comm': 'local', 'codecs': ['zstd', 'snappy', 'gzip', 'lz4'], 'arch': 'x86_64-linux', 'build': 'release'}
+{'version': '0.24.1', 'solver': 'HiGHS 1.13.1', 'comm': 'local', 'codecs': ['zstd', 'snappy', 'gzip', 'lz4'], 'arch': 'x86_64-linux', 'build': 'release'}
 ```
 
 ### `novomodelo.Study`
@@ -68,7 +68,7 @@ A loaded, reusable study. Construction loads the case, resolves the configuratio
 
 - `OSError` (builtin) when `case_dir` does not exist, before any work.
 - `ValueError` (builtin) when `threads` is `0`, or when `config_overrides` has a non-`str` key or an unsupported value type.
-- `novomodelo.errors.ValidationError` for a configuration override, parse or read failure, for a missing or unreadable case file, and for a schema, parse or constraint failure in the case data, for a refused `policy.path`, and for an invalid-input setup failure such as an unsupported stochastic model (`no valid historical windows found`).
+- `novomodelo.errors.ValidationError` for a configuration override, parse or read failure, for a missing or unreadable case file, and for a schema, parse or constraint failure in the case data, for a refused `policy.path`, for a `policy.boundary` checkpoint that cannot be found or read or has no single pool priced at the study's boundary date (message prefix `boundary cut error: `), and for an invalid-input setup failure such as an unsupported stochastic model (`no valid historical windows found`).
 - `novomodelo.errors.CaseIoError` when writing one of those files fails, such as under an unwritable `output_dir`.
 - `novomodelo.errors.SolverError` for a solver or internal failure during preprocessing or construction.
 
@@ -148,6 +148,8 @@ A stop requested by the callback, an exception raised by it, or a Ctrl-C during 
 
 A second `train` call on the same `Study` runs against a setup that already carries the first call's cuts, so it is not a fresh training. On the 1dtoy scaffold the second call raises `SolverError` (`basis row count mismatch`).
 
+When `exports.forward_passes` is set and the training completes, `train` then writes [`training/forward_passes/statistics/`](/en/reference/output/training/#statistics), ending with its `_SUCCESS` marker. A Ctrl-C during the statistics step stops it: the tree being written gets no `_SUCCESS` marker, and the call raises `KeyboardInterrupt`.
+
 **Raises**
 
 - `novomodelo.errors.SolverError` for a solver initialisation failure or a training failure the solver classifies.
@@ -155,6 +157,7 @@ A second `train` call on the same `Study` runs against a setup that already carr
 - `novomodelo.errors.PolicyIncompatibleError` when the warm-start or resume checkpoint at `policy.path` fails the [Policy Load Contract](/en/running/policy-management/#policy-load-contract), a `policy.boundary` checkpoint was written by another software or version, or a checkpoint's `manifest.bin` is missing or cannot be decoded.
 - `novomodelo.errors.CaseIoError` when writing the policy or a training artifact fails; a periodic-checkpoint write failure raises `FileNotFoundError`, `CaseIoError`, `novomodelo.errors.OutputError` or `ValidationError` by its cause.
 - `novomodelo.errors.InternalError` when the callback thread panics.
+- `novomodelo.errors.CaseIoError`, `FileNotFoundError` or `novomodelo.errors.InternalError` when the statistics step fails, after the training artifacts are written.
 - Any exception raised by the callback, re-raised after the artifacts are written.
 - `KeyboardInterrupt` for a Ctrl-C during training, raised after the partial artifacts are written, with or without `on_iteration`. Training runs on a separate thread while the calling thread runs the Python signal handlers every 100 ms, so a Ctrl-C requests a stop that takes effect at an iteration boundary.
 
@@ -198,7 +201,9 @@ Runs the simulation phase with `policy` and writes the `simulation/` artifacts. 
 - `policy`: a [`novomodelo.Policy`](#novomodelopolicy) from `train` or `load_policy`.
 - `output_dir`: where the `simulation/` directory is written. Defaults to the study's `output_dir`.
 
-**Returns**: `{"n_scenarios": int, "completed": int, "failed": int}`, for example `{'n_scenarios': 10, 'completed': 10, 'failed': 0}`.
+**Returns**: `{"n_scenarios": int, "completed": int}`, for example `{'n_scenarios': 10, 'completed': 10}`.
+
+After the simulation, when `simulation.enabled` is `true` and the simulation has at least one scenario, `simulate` writes [`simulation/statistics/`](/en/reference/output/simulation/#simulationstatistics) under the same directory, ending with its `_SUCCESS` marker. A Ctrl-C during the statistics step stops it: the tree being written gets no `_SUCCESS` marker, and the call raises `KeyboardInterrupt`.
 
 **Raises**
 
@@ -206,6 +211,7 @@ Runs the simulation phase with `policy` and writes the `simulation/` artifacts. 
 - `novomodelo.errors.SimulationError` for a simulation failure.
 - `novomodelo.errors.CaseIoError` for a writer failure.
 - `novomodelo.errors.InternalError` when the worker thread panics.
+- `novomodelo.errors.CaseIoError`, `FileNotFoundError` or `novomodelo.errors.InternalError` when the statistics step fails, after the simulation artifacts are written.
 
 ### `novomodelo.Policy`
 
@@ -330,7 +336,9 @@ def write_policy_checkpoint(
 
 Writes a policy checkpoint to `path` from plain Python dicts. `stage_cuts`, `metadata`, `stage_bases` and `stage_states` take the shapes of the keys that [`novomodelo.results.load_policy`](#novomodeloresultsload_policy) returns, so a loaded checkpoint round-trips; keys a loaded result carries beyond those the writer reads are ignored. `stage_bases` and `stage_states` default to empty. Every `stage_cuts` entry requires a `cost_scale_factor`, finite and positive: the entry's intercepts and coefficients are in the units of that factor, so a policy authored in currency units passes `1.0`. The `cost_scale_factor` of `metadata["producer"]` is provenance only and never stands in for a missing pool factor. The checkpoint always records the running novomodelo version; `software`, `software_version` or `novomodelo_version` keys in `metadata` are ignored. For the dict shapes, see [Write a checkpoint](/en/running/policy-management/#write-a-checkpoint), [Round-trip example](/en/running/policy-management/#round-trip-example) and [Input validation](/en/running/policy-management/#input-validation).
 
-`inflow_lag_depth = N` with `N > 0` reserves `N` inflow-lag state slots per storage hydro in every stage and places each cut's `inflow_lag_coefficients` at their `(hydro, depth)` positions. Use it to author a boundary policy for a converted case with no PAR model to infer the depth from. Absent or `0`, the checkpoint is identical to one written without the argument.
+For an inflow-lag slot (`entity_type` `HydroInflowLag`) of an `entity_manifest`, `reference_date` is the first day of the seasonal period that the lag of depth `subindex` holds; a study that loads the checkpoint as its boundary refuses a date that names another period ([Lag coverage and dating](/en/running/policy-management/#compatibility-requirements)). Omit `reference_date`, or pass `-2147483648`, to leave the lag undated.
+
+`inflow_lag_depth = N` with `N > 0` reserves `N` inflow-lag state slots per storage hydro in every stage and places each cut's `inflow_lag_coefficients` at their `(hydro, depth)` positions. The reserved slots are undated. Use it to author a boundary policy for a converted case with no PAR model to infer the depth from. Absent or `0`, the checkpoint is identical to one written without the argument.
 
 **Returns**: `None`.
 
@@ -343,6 +351,35 @@ Writes a policy checkpoint to `path` from plain Python dicts. `stage_cuts`, `met
 - `ValueError` (builtin), with the rule's message, when the payloads break a checkpoint rule before anything is written: slot order, row counts (a stage's state data length other than `count * state_dimension` included), counter presence, dates, a repeated id or a size limit ([Input validation](/en/running/policy-management/#input-validation)).
 - [`novomodelo.errors.ValidationError`](#novomodeloerrorsvalidationerror) (a `ValueError`) when `path` (for a link, its target) or its `.staging` or `.previous` sibling holds an entry no checkpoint writer leaves there (`refusing to write a checkpoint: ...`); nothing on disk changes.
 - A [`novomodelo.errors`](#novomodeloerrors) class mapped from the underlying write failure for any other error, such as [`novomodelo.errors.OutputError`](#novomodeloerrorsoutputerror).
+
+### `novomodelo.write_statistics`
+
+```python
+def write_statistics(
+    case_dir: str | Path,
+    output_dir: str | Path | None = None,
+    *,
+    threads: int | None = None,
+) -> None: ...
+```
+
+Rebuilds [`simulation/statistics/`](/en/reference/output/simulation/#simulationstatistics) and [`training/forward_passes/statistics/`](/en/reference/output/training/#statistics) of an existing run directory without solving, as [`novomodelo statistics`](/en/reference/cli-reference/#novomodelo-statistics) does. A tree is rebuilt when its source is complete: `simulation/_SUCCESS` for the simulation tree, and `training/_SUCCESS` with at least one iteration committed in `training/forward_passes/metadata.json` for the forward tree. A tree whose source is missing is skipped with an `INFO` record on the `novomodelo` logger, such as `training/forward_passes/ not found: skipped`. The rebuilt files have the bytes that the run which wrote the sources wrote or would have written.
+
+- `case_dir`: the case directory the run was made from.
+- `output_dir`: the run directory, with the default of [`novomodelo.run.run`](#novomodelorunrun).
+- `threads`: worker threads of the statistics step, with the default of `novomodelo.run.run`.
+
+A Ctrl-C during the step stops it at its next tile: the tree being written gets no `_SUCCESS`, and the call raises `KeyboardInterrupt`.
+
+**Returns**: `None`.
+
+**Raises**
+
+- [`novomodelo.errors.CaseIoError`](#novomodeloerrorscaseioerror) when the directory has neither source, with a message that names it.
+- The class [`novomodelo.io.load_case`](#novomodeloioload_case) raises when a case directory that exists cannot be loaded.
+- `ValueError` (builtin) when `threads` is `0`.
+- [`novomodelo.errors.CaseIoError`](#novomodeloerrorscaseioerror), `FileNotFoundError` or [`novomodelo.errors.InternalError`](#novomodeloerrorsinternalerror) when the statistics step fails; the tree that failed has no `_SUCCESS`.
+- `KeyboardInterrupt` on a Ctrl-C during the step.
 
 ## `novomodelo.run`
 
@@ -379,11 +416,14 @@ A Ctrl-C during training stops it at an iteration boundary, as for [`novomodelo.
 
 A stop requested by `on_iteration` records `convergence.termination_reason` as `"graceful_shutdown"` in `training/metadata.json` unless the stopping rules or the iteration budget also ended it at that iteration; see [`training/metadata.json`](/en/reference/output/metadata/#trainingmetadatajson).
 
+After the phases, `run` writes [`simulation/statistics/`](/en/reference/output/simulation/#simulationstatistics) when it simulated, and [`training/forward_passes/statistics/`](/en/reference/output/training/#statistics) when it trained with `exports.forward_passes` set, each tree ending with its `_SUCCESS` marker. A run that a Ctrl-C stops during training writes neither. A Ctrl-C during the statistics step stops it: the tree being written gets no `_SUCCESS` marker, and the call raises `KeyboardInterrupt`.
+
 **Raises**
 
 - `OSError` (builtin) when `case_dir` does not exist.
 - `ValueError` (builtin) when `threads` is `0`, or when `config_overrides` is malformed.
 - The classes listed for [`novomodelo.Study`](#novomodelostudy), [`novomodelo.Study.train`](#novomodelostudytrain) and [`novomodelo.Study.simulate`](#novomodelostudysimulate), according to the phase that fails.
+- `novomodelo.errors.CaseIoError`, `FileNotFoundError` or `novomodelo.errors.InternalError` when the statistics step fails. `training/_SUCCESS` and `simulation/_SUCCESS` stay in place, and the tree that failed has no `_SUCCESS`.
 - Any exception raised by the callback, re-raised verbatim after the artifacts are written.
 
 ```python
@@ -397,9 +437,9 @@ novomodelo.run.run("case", output_dir="output", on_iteration=on_iteration)
 ```
 
 ```text
-{'kind': 'iteration', 'iteration': 1, 'lower_bound': 12282078.645359337, 'upper_bound': 21236944.064237654, 'gap': 0.7291001529502358, 'wall_time_ms': 8}
-{'kind': 'iteration', 'iteration': 2, 'lower_bound': 14580933.839768976, 'upper_bound': 594119.1709722562, 'gap': -0.9592536954422071, 'wall_time_ms': 12}
-{'kind': 'iteration', 'iteration': 3, 'lower_bound': 15245185.133569857, 'upper_bound': 18707186.646276567, 'gap': 0.22708819095173807, 'wall_time_ms': 15}
+{'kind': 'iteration', 'iteration': 1, 'lower_bound': 12282078.645359337, 'upper_bound': 21236944.064237654, 'gap': 0.7291001529502358, 'wall_time_ms': 6}
+{'kind': 'iteration', 'iteration': 2, 'lower_bound': 14580933.839768976, 'upper_bound': 594119.1709722562, 'gap': -0.9592536954422071, 'wall_time_ms': 8}
+{'kind': 'iteration', 'iteration': 3, 'lower_bound': 15245185.133569857, 'upper_bound': 18707186.646276567, 'gap': 0.22708819095173807, 'wall_time_ms': 10}
 ```
 
 `wall_time_ms` varies between runs. The stop requested at iteration 3 takes effect at a later iteration boundary, so the run can finish after more than three iterations.
@@ -658,21 +698,20 @@ Returns the fitted PAR(p) coefficients, in the row order of `stochastic/inflow_a
 #### `novomodelo.results.Stochastic.opening_tree`
 
 ```python
-def opening_tree(self, stage: int) -> Any: ...
+def opening_tree(self, stage_id: int) -> Any: ...
 ```
 
 Returns the noise openings of one stage from `stochastic/noise_openings.parquet`. Row `k` is the noise vector of opening `k`.
 
 **Parameters**
 
-- `stage`: the 0-based stage index.
+- `stage_id`: the declared id of a study stage.
 
 **Returns**: a `float64` NumPy array of shape `(n_openings, dim)`, for example `(10, 1)` at any stage of the 1dtoy case.
 
 **Raises**
 
-- `IndexError` (builtin) when the stage is absent from the file (`stage 9 not present in the opening tree (valid stages are 0..=3)`).
-- `OverflowError` (builtin) when `stage` is negative.
+- `IndexError` (builtin) when no row of the file has `stage_id`, as for an id the study does not declare or a pre-study stage (`stage_id 9 not present in the opening tree (valid stage ids are 0, 1, 2, 3)`).
 - `ImportError` (builtin) when NumPy is not installed.
 
 ## `novomodelo.model`
@@ -1005,7 +1044,6 @@ The dict under `RunResult["simulation"]`, and the return value of `novomodelo.St
 | --- | --- | --- |
 | `n_scenarios` | `int` | The number of simulation scenarios. |
 | `completed` | `int` | The number of scenarios that completed. |
-| `failed` | `int` | The number of scenarios whose results failed to write, as `scenarios.failed` in [`simulation/metadata.json`](/en/reference/output/metadata/#simulationmetadatajson) counts them. |
 
 ### `novomodelo._types.StochasticSummary`
 

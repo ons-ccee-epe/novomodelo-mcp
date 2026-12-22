@@ -12,8 +12,9 @@ the `constraints/` directory with the bounds files on [Constraint Files](/en/ref
 
 All penalty override files use sparse storage. Only rows for `(entity_id, stage_id)`
 pairs where the penalty differs from the entity-level or global default are required.
-Every override value must be finite. `turbined_cost` (hydro) and `curtailment_cost` (non-controllable source)
-must be `>= 0.0`, as their `penalties.json` defaults; every other override value must be strictly positive (`> 0.0`).
+Every override value must be finite. `turbined_cost`, `diversion_cost` and `spillage_cost` (hydro) and `curtailment_cost`
+(non-controllable source) must be `>= 0.0`; every other override value must be strictly positive (`> 0.0`). The costs of
+`penalties.json` and of the entity files in `system/` follow the same ranges.
 Rows of one of the four cost override files that share an entity and a stage merge column by column: each
 row sets the columns it fills, and a null cell sets nothing. Two such rows that set the same column are
 refused under `semantic.5a.36` ([`DuplicateId`](/en/reference/error-codes/#duplicateid)). A hydro row's
@@ -30,12 +31,16 @@ The rows of `constraints/penalty_overrides_bus_deficit.parquet` carry segment de
 **Methodology:** [Penalty System](/en/math/penalty-system/)
 
 Global penalty cost defaults used when no entity-level override is present.
-All four sections are required. Every required scalar cost must be strictly positive
-(`> 0.0`), with two exceptions validated `>= 0.0`: the hydro `turbined_cost`
-regularization cost (a `0.0` turbined cost — no turbine-flow penalty — is valid) and
+All four sections are required. Every scalar cost must be finite and strictly positive
+(`> 0.0`), with these exceptions validated `>= 0.0`: the hydro `turbined_cost`
+regularization cost (a `0.0` turbined cost — no turbine-flow penalty — is valid), the hydro
+`diversion_cost` (a `0.0` cost makes diversion-channel flow free), the hydro
+`spillage_cost` (a `0.0` cost makes spillage free) and
 `non_controllable_source.curtailment_cost` (a `0.0` cost makes curtailment free).
 The optional costs, `hydro.inflow_nonnegativity_cost` and the four directional
-evaporation and withdrawal costs, are read without a range check.
+evaporation and withdrawal costs, must be `> 0.0` when present.
+A cost outside its range is refused as a [`SchemaViolation`](/en/reference/error-codes/#schemaviolation) that names the
+field; for a value of an entity file or an override row, it also names the entity, and the stage of the row.
 The deficit segments must be non-empty, with costs strictly increasing, a finite `depth_mw` of `0` or
 more on every segment but the last, and the last segment's `depth_mw` set to `null` (unbounded).
 
@@ -49,9 +54,9 @@ more on every segment but the last, and the last segment's `depth_mw` set to `nu
 | `line`                                      | object         | Yes      | —       | —            | Line penalty defaults.                                                                                                                 |
 | `line.exchange_cost`                        | number         | Yes      | —       | USD/MWh      | Cost per MWh of inter-bus exchange flow (USD/MWh)                                                                                      |
 | `hydro`                                     | object         | Yes      | —       | —            | Hydro penalty defaults.                                                                                                                |
-| `hydro.spillage_cost`                       | number         | Yes      | —       | USD/(m³/s·h) | Spillage penalty                                                                                                                       |
-| `hydro.turbined_cost`                       | number         | Yes      | —       | USD/(m³/s·h) | Turbined flow regularization cost (applied to every hydro)                                                                             |
-| `hydro.diversion_cost`                      | number         | Yes      | —       | USD/(m³/s·h) | Diversion flow penalty                                                                                                                 |
+| `hydro.spillage_cost`                       | number         | Yes      | —       | USD/(m³/s·h) | Spillage penalty; `>= 0.0`                                                                                                             |
+| `hydro.turbined_cost`                       | number         | Yes      | —       | USD/(m³/s·h) | Turbined flow regularization cost (applied to every hydro); `>= 0.0`                                                                   |
+| `hydro.diversion_cost`                      | number         | Yes      | —       | USD/(m³/s·h) | Diversion flow penalty; `>= 0.0`                                                                                                       |
 | `hydro.storage_violation_below_cost`        | number         | Yes      | —       | USD/hm³      | Storage below-minimum violation penalty                                                                                                |
 | `hydro.filling_target_violation_cost`       | number         | Yes      | —       | USD/hm³      | Filling target violation penalty                                                                                                       |
 | `hydro.turbined_violation_below_cost`       | number         | Yes      | —       | USD/(m³/s·h) | Turbined flow below-minimum violation penalty                                                                                          |
@@ -189,9 +194,9 @@ deficit at 5000 USD/MWh, and every block of stage 0, which has no key, keeps the
 | ------------------------------------- | ------- | -------- | ------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hydro_id`                            | Int32   | Yes      | —       | —            | Hydro plant ID                                                                                                                                                                                                                                                                                          |
 | `stage_id`                            | Int32   | Yes      | —       | —            | Stage ID                                                                                                                                                                                                                                                                                                |
-| `spillage_cost`                       | Float64 | No       | —       | USD/(m³/s·h) | Spillage penalty override (USD/(m³/s·h))                                                                                                                                                                                                                                                                |
+| `spillage_cost`                       | Float64 | No       | —       | USD/(m³/s·h) | Spillage penalty override (USD/(m³/s·h)); `>= 0.0`                                                                                                                                                                                                                                                      |
 | `turbined_cost`                       | Float64 | No       | —       | USD/(m³/s·h) | Turbined cost override (USD/(m³/s·h)); `>= 0.0`                                                                                                                                                                                                                                                         |
-| `diversion_cost`                      | Float64 | No       | —       | USD/(m³/s·h) | Diversion penalty override (USD/(m³/s·h))                                                                                                                                                                                                                                                               |
+| `diversion_cost`                      | Float64 | No       | —       | USD/(m³/s·h) | Diversion penalty override (USD/(m³/s·h)); `>= 0.0`                                                                                                                                                                                                                                                     |
 | `storage_violation_below_cost`        | Float64 | No       | —       | USD/hm³      | Storage below-minimum violation override (USD/hm³)                                                                                                                                                                                                                                                      |
 | `filling_target_violation_cost`       | Float64 | No       | —       | USD/hm³      | Filling target violation override (USD/hm³)                                                                                                                                                                                                                                                             |
 | `turbined_violation_below_cost`       | Float64 | No       | —       | USD/(m³/s·h) | Turbined below-minimum violation override (USD/(m³/s·h))                                                                                                                                                                                                                                                |
