@@ -4,11 +4,73 @@ As mudanças do novomodelo-mcp que alguém usando o servidor percebe ficam neste
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e o
 projeto adota o [Versionamento Semântico](https://semver.org/lang/pt-BR/). O MCP
-`X.Y.Z` pareia com o novomodelo `X.Y.Z` e com o novomodelo-bridge `X.Y.Z` ou um patch só
-dele; uma correção só do MCP, ou um patch só do bridge depois do release do MCP, vira
-`X.Y.Z.postN`.
+`X.Y.Z` pareia com o novomodelo `X.Y.Z` e com o novomodelo-bridge `X.Y.W` que fixa a
+novomodelo-python `X.Y.Z`, em que `W` é o patch do próprio bridge. Uma correção só do MCP,
+ou um patch só do bridge depois do release do MCP, vira `X.Y.Z.postN`.
 
 ## [Unreleased]
+
+## [0.24.1] - 2026-12-22
+
+### Added
+
+- O `bridge_export_dessem` exporta a política de um caso resolvido para o `mapcut` e o
+  `cortdeco` do DESSEM (`novomodelo-bridge export dessem`). Recebe o deck DECOMP de que o
+  caso foi convertido e a pasta do caso; sem `output_dir`, os arquivos ficam em
+  `<case_dir>/dessem_fcf/`. `force` sobrescreve uma exportação anterior e exige
+  `NOVOMODELO_MCP_ALLOW_FORCE=1`; `include_terminal` e `audit_csv` gravam os CSV de
+  auditoria do bridge. Não há exportação a partir de NEWAVE, como no bridge.
+
+### Security
+
+- Os schemas que o MCP exporta com o executável `novomodelo` ficam na pasta de estado do
+  usuário (`NOVOMODELO_MCP_STATE_DIR`, ou a pasta padrão de cada sistema), numa subpasta
+  por versão do executável. Antes eles ficavam numa pasta de nome fixo no diretório
+  temporário do sistema, a mesma para todas as contas da máquina: outra conta podia
+  criá-la antes e trocar os schemas com que o `deck_edit_json` valida as edições.
+- O `install_novomodelo` só grava na pasta de trabalho, na pasta de estado do MCP ou no
+  `CARGO_HOME` (padrão `~/.cargo`): um `install_dir` fora delas é recusado, com ou sem
+  pasta de trabalho definida, e `..` e links simbólicos são resolvidos antes da conferência.
+
+### Changed
+
+- O MCP pareia com o novomodelo 0.24.1 e o novomodelo-bridge 0.24.0. As docs embutidas
+  são as da 0.24.1, e as páginas `changelog/novomodelo` e `changelog/novomodelo-bridge`
+  trazem as seções até a 0.24.1 do novomodelo e até a 0.24.0 do bridge. O novomodelo
+  0.24.0 saiu só no crates.io, e as mudanças dele estão na seção da 0.24.1.
+- **Para quem atualiza da 0.23:** `uv tool upgrade novomodelo-mcp`, fechar e abrir o
+  cliente e atualizar o executável `novomodelo` para a 0.24.1: peça ao agente "instale o
+  executável do novomodelo", como o aviso de versão indica. Os resultados mudam: converta
+  de novo os casos NEWAVE e DECOMP, porque o bridge 0.24 dá a cada hidrelétrica, térmica,
+  barra e estação de bombeamento o código do deck como id, e rode-os com a 0.24.1 antes de
+  comparar ou exportar. O `simulation/hydros` grava a afluência total em
+  `total_inflow_m3s` e não grava mais `inflow_m3s`. O `penalties.json`, o
+  `system/hydros.json` e o `system/lines.json` recusam custo de penalidade 0 ou negativo,
+  e só o `turbined_cost`, o `diversion_cost`, o `spillage_cost` e o `curtailment_cost`
+  aceitam 0.
+- O `install_novomodelo` não altera mais o perfil do shell nem o PATH do usuário: o
+  instalador oficial roda com `NOVOMODELO_CLI_NO_MODIFY_PATH=1`. O parâmetro novo
+  `modify_path=True` devolve a decisão ao instalador, e o plano mostra em `modifies_path`
+  o que vai acontecer. Sem ele, a resposta traz em `path_hint` a linha para pôr a pasta do
+  executável no PATH.
+- **Para quem atualiza:** o MCP continua achando o executável instalado pela tool no
+  `~/.cargo/bin`, sem o PATH. Para usar o `novomodelo` no terminal depois de instalar pela
+  tool, rode a linha do `path_hint` ou chame a tool com `modify_path=True`. Quem já
+  instalou não é afetado.
+- As descrições do `bridge_dashboard`, dos `bridge_compare_*` e do `results_list_entities`
+  seguem o bridge e o novomodelo que o MCP pareia. O dashboard grava o parquet de
+  indicadores de vazão ao lado do HTML e o informa em `summary.inflow_indicators`; os
+  `compare` recusam com saída 2 um caso que não é o do deck e uma saída de outra conversão
+  do caso (`case-deck-mismatch`); os passos forward do `exports.forward_passes`, gravados em
+  `training/forward_passes/`, ficam fora do `results_list_entities` e se leem com o
+  `deck_sql`.
+
+### Fixed
+
+- O `bridge_compare_newave`, o `bridge_compare_decomp` e o `bridge_compare_novomodelo` só
+  devolvem `artifacts.report_dir` quando o bridge sai com código 0. Com `fmt="html"` e
+  `out_dir`, uma recusa sai com 1 (`source-run-incomplete`) ou 2 (`case-deck-mismatch`) e
+  `status: error`, e a resposta ainda anunciava uma pasta sem relatório.
 
 ## [0.23.0] - 2026-12-04
 

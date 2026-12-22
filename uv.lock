@@ -428,16 +428,16 @@ wheels = [
 
 [[package]]
 name = "idecomp"
-version = "1.19.0"
+version = "1.22.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cfinterface" },
     { name = "numpy" },
     { name = "pandas" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3a/1d/00eb29cdc51f6dbb0c89d11823d13d83e0aecaa68c3a227f3d1174d6785f/idecomp-1.19.0.tar.gz", hash = "sha256:98ba63df80f806d9c49271ed57ca18717f2d0a2720426070ffef004f071c2257", size = 916958, upload-time = "2026-11-24T15:09:34.794Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ad/62/620e52f8357b96a13167419fcb3f63653549a42f9cd036e81311f988d28f/idecomp-1.22.0.tar.gz", hash = "sha256:eb46f27ac3ab2b98154392a224713df27d909eda718f189f383ee85d503be5b7", size = 936684, upload-time = "2026-12-21T03:41:37.336Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/23/595b5d7cba54e8b9969b620e5a456e689b07cb01219df789bcdc28601ecf/idecomp-1.19.0-py3-none-any.whl", hash = "sha256:1c9b9088d208152fcf1c3774fe27fab19ead87545c96a9c9f0701debea3cade2", size = 156931, upload-time = "2026-11-24T15:09:33.218Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/e5/1f026dcb98a101107ca1a9bd0f7d4c5b42209310d19b3b044025f1efcc15/idecomp-1.22.0-py3-none-any.whl", hash = "sha256:2e6a70fe9087dfe07f37fa0c8441c9947ee21c47212a41187dc6a88eab9b4292", size = 163434, upload-time = "2026-12-21T03:41:35.777Z" },
 ]
 
 [[package]]
@@ -451,16 +451,16 @@ wheels = [
 
 [[package]]
 name = "inewave"
-version = "1.17.2"
+version = "1.18.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cfinterface" },
     { name = "numpy" },
     { name = "pandas" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c0/d7/bdb78529207108b776134b6772c5a5399621c06322a3aa062dd653a3f477/inewave-1.17.2.tar.gz", hash = "sha256:a1ca840525b2fc07a8cc78ca08ebcee336211f35b4cc739b96dce7a6d71caaf9", size = 14337701, upload-time = "2026-11-14T15:58:08.981Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e4/6b/1557b0b5e975d3080ec6619440aa755bc5a9a1923b07746d7554c87d0d0c/inewave-1.18.2.tar.gz", hash = "sha256:4b1444e42c86786370947f0bd1c5f7f841fb1277dac224a398274bfba335dfc0", size = 14377722, upload-time = "2026-12-22T03:55:58.781Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c5/71/6a25be570521725de1f9358b1b8baae5bcef59cf3eee9f5d540fcc7cadbd/inewave-1.17.2-py3-none-any.whl", hash = "sha256:347c7540414badf8f78762abff96f3c613c413713189d4deb20350270cb03208", size = 469729, upload-time = "2026-11-14T15:58:06.949Z" },
+    { url = "https://files.pythonhosted.org/packages/35/14/7d800af31864840ee8e6ea59524d852421330a9ccb7b6371daeb1496a09b/inewave-1.18.2-py3-none-any.whl", hash = "sha256:5def87ba5e5731a075e6db0e11480102461b5bf0fe0933cb00c75bd592768825", size = 478545, upload-time = "2026-12-22T03:55:56.678Z" },
 ]
 
 [[package]]
@@ -556,13 +556,14 @@ wheels = [
 
 [[package]]
 name = "novomodelo-bridge"
-version = "0.23.0"
+version = "0.24.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cfinterface" },
     { name = "idecomp" },
     { name = "inewave" },
     { name = "novomodelo-python" },
+    { name = "numpy" },
     { name = "pandas" },
     { name = "plotly" },
     { name = "polars" },
@@ -570,14 +571,14 @@ dependencies = [
     { name = "rich" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/77/01/6a4c90f7b1873d090fe4d092299d79504719aa87f8bd55f0b500a5244f21/novomodelo_bridge-0.23.0.tar.gz", hash = "sha256:67b780247894fea1bb1da650e790c6334939001425d1ff5b61fd34ae56456a6f", size = 3369744, upload-time = "2026-12-04T07:16:57.463Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/15/5db75725779dbaf5e3bec5f9dfcd942c8b11d17892326666b014afdddd1f/novomodelo_bridge-0.24.0.tar.gz", hash = "sha256:9a12e5de2c472f023430326c815841d9f4ed14e11a983525b859fbd6c1ff4678", size = 3909602, upload-time = "2026-12-22T16:25:59.112Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0f/cc/0d8d14106ff5f479a36088dac125346a4c12a753338d7d87f8a86a6b15f0/novomodelo_bridge-0.23.0-py3-none-any.whl", hash = "sha256:096b52301b0204fdf72b0bcac4f89655d7a79d40bcf92fea5cf827e80dba12ce", size = 1216573, upload-time = "2026-12-04T07:16:55.702Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/44/149f2c78009755ee7ec9f348d73f6304a9dfc33e680d3aa369069738c4fe/novomodelo_bridge-0.24.0-py3-none-any.whl", hash = "sha256:45e708de493e35b8bb20e650d1050f291564a74386463fc5c23a8f56d180c4ef", size = 1395416, upload-time = "2026-12-22T16:25:57.414Z" },
 ]
 
 [[package]]
 name = "novomodelo-mcp"
-version = "0.23.0"
+version = "0.24.1"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography", version = "48.0.1", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
@@ -606,7 +607,7 @@ requires-dist = [
     { name = "duckdb", specifier = ">=2.0.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mcp", specifier = ">=1.30.0,<2" },
-    { name = "novomodelo-bridge", specifier = "==0.23.0" },
+    { name = "novomodelo-bridge", specifier = "==0.24.0" },
     { name = "novomodelo-python" },
     { name = "polars", specifier = ">=2.1.0" },
     { name = "truststore", specifier = ">=0.10.5" },
@@ -655,16 +656,16 @@ dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "novomodelo-python"
-version = "0.23.0"
+version = "0.24.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/be/f8/46e34215e013e8b92c72f840345faea50f4acedc2c719e967167097139f3/novomodelo_python-0.23.0.tar.gz", hash = "sha256:7c6560ad4bed2442bca5255768cc894356d255939d2c8c8a8f71802328ae91d6", size = 12824391, upload-time = "2026-12-04T05:16:25.372Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/3f/eabd44ec021ee58c66fa654d0c522f0eb9a88857af786a1c0d49f0e9063e/novomodelo_python-0.24.1.tar.gz", hash = "sha256:6d43938d1677660a41e71376417c0f3e98f6707b5305a3f33b23972e295c3a15", size = 13373734, upload-time = "2026-12-22T13:09:29.814Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/56/990e444cf6d716ed618acb3353b48ddb6f5b3503a10e34d4f7dc33d579a4/novomodelo_python-0.23.0-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:e88e6a55ed0d5a5df6200fe56e01da857181734837ab34f8d0e26c2743fc1ca3", size = 9904121, upload-time = "2026-12-04T05:16:10.475Z" },
-    { url = "https://files.pythonhosted.org/packages/62/a3/e4f5012baf16255445e51f742b7371fb750b49a4a6ed71f0426fc8e626ab/novomodelo_python-0.23.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:e250bcc6301248c8889250006efd255c920a5767c634782ccbe543ae698d13f3", size = 9076718, upload-time = "2026-12-04T05:16:13.064Z" },
-    { url = "https://files.pythonhosted.org/packages/bb/69/80d55fcb369437172d9a28d043b62cf23963b39a6437629be70eaaa9afd2/novomodelo_python-0.23.0-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:48fc08a383aa866eabc08cf5e63ea3d6ff04289bb6c3ec4fce555377df118882", size = 10117145, upload-time = "2026-12-04T05:16:15.338Z" },
-    { url = "https://files.pythonhosted.org/packages/ef/ac/083b06367792f3d8ba8932f87d3ba2f1403590e0fb538bf628fde4db0dc4/novomodelo_python-0.23.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:0cf32a3605ac6a78d688f74c3f2beff00b4f588edcdf2874e2de3681da9929c7", size = 10790835, upload-time = "2026-12-04T05:16:18.113Z" },
-    { url = "https://files.pythonhosted.org/packages/73/7a/6a24261223c3730b066159e43c6e71bebfd3144062b4d20f54fb64e234f5/novomodelo_python-0.23.0-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:e2ee3f58dcaeb04e4ed2d60127329fa04b5d07374994634384e5117902b0e67c", size = 17155011, upload-time = "2026-12-04T05:16:20.812Z" },
-    { url = "https://files.pythonhosted.org/packages/8f/16/0ebb28404a4355fb52853775b636f938ab14b71885296a94c14e19399617/novomodelo_python-0.23.0-cp312-abi3-win_amd64.whl", hash = "sha256:1d091d47f63751d33c3903c59b96bc9ee618077930fc61878441b80cc1ea6808", size = 9023072, upload-time = "2026-12-04T05:16:23.072Z" },
+    { url = "https://files.pythonhosted.org/packages/89/21/b0a6c5f5f9be3a97fc0600c707788911dd51b07da555f6ac88647941673f/novomodelo_python-0.24.1-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:58f413797334caf4614fde4846b18fbfb2f617261b6877d8758a2bc1ca0d4004", size = 10971369, upload-time = "2026-12-22T13:09:02.941Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/b0/c5ad0592ab4cdf367ad480df02e5095b2a4dbbc034e411eb64aebb8a0fe3/novomodelo_python-0.24.1-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:f934a084f0618dd12060119982167abd47d3bfbd35a58138a0e5b49f89e59c94", size = 10065598, upload-time = "2026-12-22T13:09:05.763Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/5f/03b6d81929609570e016b9862660a00a2ba2a2bd8fda52328b9c3c163c43/novomodelo_python-0.24.1-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:e9e0ce58a68e1bc6e72920978848094d63a2971311b630720741114221868e54", size = 11164158, upload-time = "2026-12-22T13:09:08.765Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/98/9009f56f5c8ba869382bdffecd54b5ac656391be8e0a170893447edbf91d/novomodelo_python-0.24.1-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:f75514545d4a268a0ebfe513c5b9b69ea7f9eebb82f58bc9582977600770e78f", size = 11915371, upload-time = "2026-12-22T13:09:11.898Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/56/da373e9860bc9932ab444bb4e9aaecdea3588f6a0467f7f509bdf2015744/novomodelo_python-0.24.1-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:047d146bc18e73fd58e9484b4f14f5b41357ece93b1f4962774c6896dd8dd932", size = 18308515, upload-time = "2026-12-22T13:09:15.014Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/16/807cf183ddaee849829854d7af6247cf7fa3ba9566df39ba15918f41b47e/novomodelo_python-0.24.1-cp312-abi3-win_amd64.whl", hash = "sha256:332ce55095032bd75581b61ffc8ab31305cd17e97ec8db0c625845fa1e49cb63", size = 10023871, upload-time = "2026-12-22T13:09:26.68Z" },
 ]
 
 [[package]]

@@ -63,6 +63,7 @@ WRITES = {
     "bridge_compare_newave",
     "bridge_compare_decomp",
     "bridge_compare_novomodelo",
+    "bridge_export_dessem",
     "bridge_dashboard",
     "include_folders",
 }
@@ -85,6 +86,11 @@ _MINI = {"newave": Path("tests/decks/newave_mini"), "decomp": Path("tests/decks/
 
 def _ok(env: dict) -> None:
     assert env.get("status") == "ok", str(env.get("diagnostics", env))[:300]
+
+
+def _motivo(env: dict) -> str:
+    # str, não o dict: o pytest corta a mensagem que não é str, e o network_warning some
+    return f"{env.get('diagnostics')} network_warning={env.get('network_warning')}"
 
 
 def _recusa(env: dict) -> None:
@@ -248,7 +254,7 @@ def test_install_novomodelo_instala(request, cliente):
     if not request.config.getoption("--instalar-executavel"):
         pytest.skip("só com --instalar-executavel")
     e = cliente.instalacao
-    assert e.get("executed") is True and e.get("installed_version"), e.get("diagnostics", e)
+    assert e.get("executed") is True and e.get("installed_version"), _motivo(e)
 
 
 def test_server_info_binarios_e_versoes(info):
@@ -259,8 +265,8 @@ def test_server_info_binarios_e_versoes(info):
 @pytest.mark.rede
 def test_install_novomodelo_so_o_plano(cliente):
     e = cliente.chamar("install_novomodelo")
-    assert e.get("executed") is False, e
-    assert (e.get("plan") or {}).get("sha256"), e.get("network_warning") or e
+    assert e.get("executed") is False, _motivo(e)
+    assert (e.get("plan") or {}).get("sha256"), _motivo(e)
 
 
 def test_solver_version(cliente):
@@ -655,6 +661,19 @@ def test_bridge_compare_decomp_tolerancia(cliente, caso_bridge, rodada):
     _tem_status(cliente.chamar("bridge_compare_decomp", argumentos))
 
 
+def test_bridge_compare_decomp_html_so_anuncia_a_pasta_com_saida_zero(
+    cliente, caso_bridge, rodada, rascunho
+):
+    argumentos = {
+        "decomp_dir": str(_caso(caso_bridge, "decomp")),
+        "output_dir": rodada["output"],
+        "fmt": "html",
+        "out_dir": str(rascunho / "compare-decomp"),
+    }
+    e = cliente.chamar("bridge_compare_decomp", argumentos)
+    assert ("report_dir" in (e.get("artifacts") or {})) == (e.get("exit_code") == 0), e
+
+
 def test_bridge_compare_novomodelo_da_rodada_com_ela_mesma(cliente, rodada, rascunho):
     argumentos = {
         "baseline_output": rodada["output"],
@@ -687,6 +706,7 @@ def _inexistente(rascunho: Path, nome: str) -> str:
             lambda c: {"baseline_output": c, "candidate_output": c + "-nova"},
             True,
         ),
+        ("bridge_export_dessem", lambda c: {"decomp_dir": c, "case_dir": c + "-caso"}, True),
         ("deck_list", lambda c: {"case_dir": c}, True),
         ("deck_read_parquet", lambda c: {"path": c + ".parquet"}, True),
         ("deck_describe_parquet", lambda c: {"path": c + ".parquet"}, True),

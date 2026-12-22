@@ -44,6 +44,7 @@ TOOL_GROUPS: dict[str, str] = {
     "bridge_compare_newave": "bridge",
     "bridge_compare_decomp": "bridge",
     "bridge_compare_novomodelo": "bridge",
+    "bridge_export_dessem": "bridge",
     "bridge_dashboard": "bridge",
     # Deck tools
     "deck_list": "deck",

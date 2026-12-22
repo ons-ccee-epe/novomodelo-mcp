@@ -3,6 +3,388 @@ title: novomodelo-bridge changelog
 description: What changed in each novomodelo-bridge release, from 0.18.0 on.
 ---
 
+## 0.24.0
+
+Released 2026-12-22.
+
+Pairs the bridge with the **novomodelo 0.24.1** release and pins
+`novomodelo-python` to it. Convert NEWAVE and DECOMP cases again and run
+novomodelo on them, as both releases change the results.
+
+### Added
+
+- **`dashboard` writes `<name>_inflow_indicators.parquet` beside
+  `<name>.html`**: inflow statistics of the history, scenarios and fitted model
+  by plant, bus, SIN and season. The Stochastic Model tab shows them. Notes list
+  the statistics left blank and why. `--json` gives its path. Rerun `dashboard`.
+- **`dashboard` compares each plant, bus and the SIN from the end of its own
+  warm-up**, so a recent PMO now shows the simulated scenarios; the Stochastic
+  Model tab gives where each comparison starts. A note says when the scenario
+  scheme does not draw from the fitted model. Rerun `dashboard`.
+- **`export dessem` writes `infofcf.dat` and `ptoper.dat`** from the case's
+  simulation output, fixing each GNL plant's generation beyond and inside
+  DESSEM's horizon, and warns where it varies. Without a complete simulation
+  it writes `mapcut` and `cortdeco` alone; run novomodelo's simulation first.
+
+### Changed
+
+#### Both tracks
+
+- **BREAKING: `convert newave` and `convert decomp` give each hydro, thermal,
+  bus and pumping station its deck code as id** (`confhd.dat`, `conft.dat`,
+  `sistema.dat`, `estacao-bombeamento.csv`; `UH`, `CT`, `TG`, `SB`, `UE`);
+  `IV` is bus 6. Reconvert, rerun novomodelo, adapt scripts.
+- **BREAKING: `convert newave` and `convert decomp` refuse a deck that
+  declares one of those codes twice** (`source-field-parse`, naming the file,
+  record and codes), or a `TG` code that `CT` also declares. Renumber or
+  remove the repeated record; `check` reports the refusal.
+- **BREAKING: `convert newave` and `convert decomp` refuse a deck with a
+  hydro plant coded 1000 or above**, and `convert decomp` one that declares
+  subsystem 6 in `SB`. Neither is converted yet; `check` reports both.
+- **`convert newave` and `convert decomp` give each plant its real start date**
+  in `system/hydros.json` and `system/thermals.json`. The dates reorder the
+  plants and the inflow draws, so results change; reconvert. A note lists the
+  plants the bridge has no date for, which keep a date taken from the deck.
+- **`convert decomp` and `convert newave` write a zero NCS block factor as
+  `0.0`** in `scenarios/non_controllable_factors.json`, so a source idle in a
+  block (solar in the light block) keeps its real zero there; it was written as
+  a tiny positive factor before. Reconvert such decks.
+
+#### NEWAVE
+
+- **`convert newave` writes the lognormal inflow noise for a deck that trains
+  and then simulates the historical series**; it kept the normal noise and
+  warned (`par-residual-lognormal-unavailable`, now removed). Reconvert such
+  cases; results change.
+
+#### DECOMP
+
+- **BREAKING: `system/hydros.json` gives a plant whose `AC` sets its level a
+  storage range out to each stage's volume, past the `hidr.dat` range**. Take
+  a run-of-river plant's useful volume from the storage
+  `constraints/hydro_bounds.parquet` holds it at.
+- **BREAKING: `convert decomp` stops with `source-field-parse` when the
+  `hidr.dat` volume-cota polynomial, prolonged past its range, does not reach
+  an `AC` level.** Fix the `AC` or `hidr.dat` record; `check decomp` reports it.
+- **`convert decomp` follows each stage's level set by `AC COTVOL` or by
+  `AC VOLMIN` equal to `AC VOLMAX`, dated or not, past the `hidr.dat` range
+  too**: the FPHA reads that level, as DECOMP does, and evaporation one level a
+  month. A note lists the plants. Results change; reconvert.
+- **`convert decomp` warns about an `AC` level point left out of the curve, an
+  `AC VOLMIN`/`VOLMAX` level apart from the `AC COTVOL` level and a level the
+  conversion does not follow.** Check those `AC` registers against `hidr.dat`.
+
+#### Check
+
+- **BREAKING: `check decomp` exits 1 on `decomp-ac-level-out-of-order`,
+  `decomp-ac-cotvol-level-conference` or `decomp-ac-cotvol-not-followed`.** It
+  exits 2 when an `AC` level stops the conversion. A script that reads the exit
+  code must expect both.
+
+#### Compare and dashboard
+
+- **BREAKING: `compare newave`, `compare decomp` and `export dessem` refuse a
+  case that is not the deck's** (`case-deck-mismatch`): its hydro plant names
+  differ, or it lacks a thermal plant or subsystem of the deck. Run them
+  against the deck the case was converted from.
+- **BREAKING: `compare newave`, `compare decomp` and `export dessem` refuse a
+  deck or case that gives one name to two plants or subsystems**
+  (`case-deck-mismatch`). Give each its own name in the deck and reconvert.
+- **BREAKING: `compare newave`, `compare decomp`, `compare novomodelo`,
+  `dashboard` and `export dessem` refuse a run output left from an earlier
+  conversion of the case** (`case-deck-mismatch`; `dashboard` and `export
+  dessem` exit 1). Run novomodelo on the case again.
+- **BREAKING: `compare newave` and `compare novomodelo` name the incremental
+  inflow `incremental_inflow_m3s`** in their files and in `--json`; it was
+  `inflow_m3s`. Update scripts that filter on it. They and `dashboard` keep
+  showing the incremental inflow for runs of novomodelo 0.24.0.
+- **`dashboard`, `compare decomp` and `compare novomodelo` take the percentile
+  bands of a case with scenario probabilities as novomodelo does in
+  `output/simulation/statistics/`.** The bands change, and no longer differ
+  between two runs of the case. Rerun the command.
+- **`compare decomp` and `dashboard` measure the useful volume of a plant
+  the case holds on every stage from each stage's held storage.**
+  Results change for a reservoir whose `AC` holds it on every stage at a level
+  that changes over the horizon.
+- **`compare` and `dashboard` read runs of novomodelo 0.24.0 and of earlier
+  releases,** and show the total inflow novomodelo writes from 0.24.0 on. In
+  chronological stages they show the hours-weighted mean water value and the
+  storage at the end of the stage.
+- **The system inflow charts of `compare` and of the stochastic tab of
+  `dashboard` are now labelled "Total Incremental Inflow",** the quantity they
+  already added up.
+- **`compare newave`, `compare decomp` and `export dessem` pair the deck and
+  the case by name,** so they read a case converted before or after ids took
+  the deck's codes, with its own run output, and report the same results.
+- **`dashboard` warns and goes on when an inflow file cannot be read**: an
+  unreadable `scenarios/inflow_history.parquet` used to stop it with an error.
+  So did `output/simulation/inflow_lags/`, `inflow_seasonal_stats.parquet` and
+  `inflow_ar_coefficients.parquet` in `output/stochastic/`.
+- **`dashboard` stops with `novomodelo-output-unreadable` on an unreadable
+  result in `output/simulation/` other than `inflow_lags/`**: it used to stop
+  with `unexpected-error`. The error names the directory. It still exits 1.
+- **`dashboard` shows the Stochastic Model tab without
+  `output/stochastic/`**: the tab used to be left out. It now shows the
+  history and simulated inflow statistics and says what is missing. Rerun
+  `dashboard`.
+
+#### DESSEM export
+
+- **BREAKING: `export dessem` refuses a deck with GNL plants and no
+  `cortesh.dat`**: its shares split the month after the study, 730.5 h as in
+  DECOMP, in `mapcut` register 9. ONS's DECOMP zip lacks the file: copy it
+  from the NEWAVE run whose cuts `FC NEWV21` names. Results change; re-export.
+- **BREAKING: `export dessem` needs `--force` for an output directory holding
+  `infofcf.dat` or `ptoper.dat`**, even alone, and then deletes it. A script
+  exporting into a directory with DECODESS's `infofcf.dat` now exits 1; export
+  to a new one.
+- **`export dessem` writes in `mapcut` register 10 the cost of the GNL
+  generation the study signals**, from `infofcf.dat`'s `GTERF`, in the first
+  and last stages. Results change; re-export.
+- **`export dessem` exports a single-stage case with GNL plants**, which it
+  refused before.
+- **`export dessem` writes in `export_manifest.json` a P17 that cites the
+  storage `constraints/hydro_bounds.parquet` holds for a run-of-river plant
+  at the pool stage.** The cuts it writes do not change.
+
+### Removed
+
+- **`dashboard` no longer reads `output/policy` or shows Policy states in the
+  Overview tab**: reading the policy's cuts got it killed for lack of memory on
+  a case with a large `output/policy`.
+- **`compare novomodelo` no longer reports `kind-missing` as the upper-bound
+  comparability** in `report.html` and `comparison.json`. An output whose
+  `output/training/convergence.parquet` does not record how its upper bound was
+  computed is now reported unreadable, and its final bounds count as missing.
+- **`export dessem` no longer warns of a GNL coefficient of exactly zero**
+  (`dessem-fcf-gnl-coefficient-zero`). The zero is normal in the first
+  iterations and is written unchanged. A script that filters on the code can
+  drop it.
+
+### Fixed
+
+#### Both tracks
+
+- **`convert newave` and `convert decomp` hold a reservoir's area flat where
+  the `hidr.dat` polynomial makes it fall as the volume rises**, also past the
+  range at a DECOMP `AC` level. novomodelo refused those cases. The
+  `hydro-geometry-area-flattened` warning lists the plants. Reconvert them.
+
+#### NEWAVE
+
+- **`convert newave` computes the productivities that price the `penalid.dat`
+  penalties as NEWAVE's `pmo.dat` does**, for daily and weekly regulating
+  plants and for plants entering through `exph.dat`. Results change. Reconvert
+  and rerun novomodelo.
+- **`convert newave` no longer converts the fictitious twin of a future plant in
+  `exph.dat`**, which duplicated its inflow, and links the real plant to the
+  twin's cascade, not to the sea. Results change; reconvert. A new warning
+  lists twins whose real plant has only machines.
+- **`convert newave` reads the `vazpast.dat` values shifted one column to the
+  right**, which left the next month without an inflow. The bridge now requires
+  inewave 1.18.2 or newer; installing it into an existing environment upgrades
+  it. Reconvert such decks.
+- **`convert newave` refuses a `vazpast.dat` with a blank or unreadable month at
+  a posto the converted plants use** (`source-field-parse`), naming the posto
+  and the month. It wrote a `boundary_conditions.json` novomodelo could not
+  parse. Correct the listed months in the deck.
+
+#### DECOMP
+
+- **`convert decomp` and `check decomp` warn when the `FC` records of
+  `dadger.rvN` name missing cut files**: the case was converted without a
+  boundary cost-to-go under a note that the deck has none. `check decomp` now
+  exits 1 on such decks (`boundary-fcf-cut-files-missing`).
+- **`convert decomp` stopped with `unexpected-error` on a `cortesh.dat` that
+  is not a NEWAVE cut header**, and `check decomp` gave a bare buffer-size
+  message. Both now name the file in a `source-field-parse` error.
+
+#### Compare and dashboard
+
+- **`dashboard` Stochastic Model tab showed a wrong inflow spread per bus and
+  for the SIN, and a Synthetic correlation map of the fitted model, not the
+  scenarios**. Both follow the case's seasons, with a map per side, none for
+  the fitted model under lognormal residuals. Rerun `dashboard`.
+- **`dashboard` Overview and Energy Balance tabs showed an error in place of
+  their charts on a case without non-controllable sources**, thermals or
+  hydros. They now show the generation of the sources the case has. Rerun
+  `dashboard`.
+
+#### DESSEM export
+
+- **`export dessem` priced a delivery already commanded before the study** in
+  each GNL plant's cuts, so a plant got 0.0 or a value 5% under DECOMP's. It
+  now prices the delivery decided in the first stage, so results change;
+  re-export. It refuses a policy with two such deliveries, or a later one.
+
+## 0.23.2
+
+Released 2026-12-09.
+
+Pairs the bridge with the **novomodelo 0.23.2** release and pins
+`novomodelo-python` to it; convert DECOMP cases with a boundary FCF again,
+as novomodelo 0.23.2 refuses a boundary FCF converted for 0.23.1.
+
+### Fixed
+
+- **`convert decomp` imports the boundary FCF from a consolidated
+  `cortes.dat`**: an archive over 2 GiB stopped the conversion, and a smaller
+  one gave at most 10000 cuts of the boundary stage. Every cut is read now;
+  reconvert such decks.
+- **`convert decomp` needs less memory to import the boundary FCF**: a large
+  NEWAVE cut file could exhaust the machine's memory and stop the conversion.
+- **`convert decomp` names the file and field when it stops on a truncated
+  `cortes.dat`, a broken chain of cuts or a PAR(p) order other than 12 in
+  `cortesh.dat`**; it stopped with an internal error before.
+
+## 0.23.1
+
+Released 2026-12-08.
+
+Pairs the bridge with the **novomodelo 0.23.1** release and pins
+`novomodelo-python` to it; convert NEWAVE and DECOMP cases again and run
+novomodelo on them, as both releases change the results.
+
+### Added
+
+#### NEWAVE
+
+- **BREAKING: `convert newave` and `check newave` read `micropenalidades.dat`**
+  and use its micro-penalties, listed in a note; a blank value counts as 0.
+  They stop on a negative entry, or a 0 in INTERCAMBIO, VERTIMENTO EM PERIODOS
+  INDIV. or EXCESSO DE ENERGIA: fix the deck. Results change; reconvert.
+- **`convert newave` converts `modif.dat` VAZMAXT into
+  `constraints/hydro_bounds.parquet`**, only when `dger.dat` REST. DEFL. MAXIMA
+  is 1; a missing value counts as 0. Reconvert NEWAVE cases whose `modif.dat`
+  has VAZMAXT; results change.
+- **`convert newave` converts the flow constraints of `restricao-vazao.csv`**
+  when `dger.dat` REST.HID. VAZAO(RHQ) is 1; a missing value counts as 0.
+  `convert newave` and `check newave` refuse piecewise-linear constraints or
+  an unknown term. Reconvert NEWAVE cases that carry the file; results change.
+
+#### DECOMP
+
+- **`convert decomp` converts the dead-volume filling of `UH` plants**: a plant
+  with an initial dead volume starts at it, fills at its `VM` rates and `DF`
+  outflows, and operates from `UH` field 7. A plant without `VM` rates is still
+  warned about. Reconvert DECOMP cases with a dead volume; results change.
+
+#### Check
+
+- **BREAKING: `check newave` and `check decomp` now exit 1 on a deck with a
+  canal plant whose outflow has a floor**, which they report as the warning
+  `hydro-canal-plant-outflow-floor`. A script that reads the exit code must
+  expect it; DECOMP decks with a diversion and a minimum outflow show it too.
+
+#### Compare and dashboard
+
+- **`dashboard`'s Plant Explorer plots each plant's total inflow**, realized
+  withdrawal, diverted and pumped flows, and its evaporation, minimum turbined
+  flow and minimum outflow violations. The Energy Balance tab sums all but the
+  total inflow for the SIN and for each submarket.
+- **`compare`'s plant detail plots the Plant Explorer's Novomodelo series it
+  lacked**, when the run wrote them. These are the diverted and pumped flows,
+  the equivalent productivity, the evaporation, minimum turbined flow and
+  minimum outflow violations, and thermal dispatch cost and generation energy.
+
+### Changed
+
+#### NEWAVE
+
+- **`convert newave` skips the `modif.dat` block of a plant whose `confhd.dat`
+  MODIF is 0**, as NEWAVE does, and warns with the plant and the records left
+  out. Set MODIF to 1 in `confhd.dat` for a block that should apply, then
+  reconvert; results change for a deck with blocks under MODIF 0.
+- **`convert newave` fills a plant still filling its dead volume at the case's
+  end at its `exph.dat` rate**; it raised the rate to reach the minimum storage
+  by the last stage. The case now ends with the plant partly filled. Reconvert
+  such NEWAVE cases; results change.
+- **`convert newave` repeats the last study year's minimum and maximum thermal
+  generation in the post-study months when `dger.dat` SAZ. GTMIN E GTMAX is 1**,
+  in `constraints/thermal_bounds.parquet`. At 0 or with no such line they stay
+  at the last study month's. Reconvert those NEWAVE cases; results change.
+
+#### DECOMP
+
+- **BREAKING: `convert decomp` and `check decomp` refuse a filling that cannot
+  complete**: `UH` field 7 blank or 1, a second `VM` or `DF` record, or `VM`
+  rates short of the dead volume by field 7. Lengthen `VM`, move field 7 later
+  or merge the records.
+- **`convert decomp` starts a plant marked `NW` at 0 hm3** and gives it no
+  storage value in the boundary cuts. It accepts an `NW` reservoir whose `UH`
+  row gives a volume, which it refused, and ignores the volume, as DECOMP does.
+  Reconvert DECOMP cases; results change.
+- **`convert decomp` writes no cost on the flow a plant diverts (`QDES`)**, as
+  DECOMP does; it used the spillage cost. Reconvert DECOMP cases with a
+  diversion; results change.
+- **`convert decomp` gives a plant still filling its dead volume when the study
+  ends no storage value in the boundary cuts**, as for a plant marked `NW`, and
+  warns, naming it. Reconvert such DECOMP cases with their cuts; results change.
+
+#### Compare and dashboard
+
+- **BREAKING: `compare newave` and `compare decomp` exit 1 when the source run
+  left no results** (`source-run-incomplete`): no `MEDIAS-*.CSV` or
+  `dec_oper_*.csv`. They reported nothing and exited 0; `compare decomp` now
+  quotes the run's first `relato.rvN` error. Rerun the model, then compare.
+- **`dashboard`'s generic-constraint chart plots the violation's P50 and P90**
+  on a second axis. It shades each stage by the share of scenarios that violate
+  it, where it shaded every stage that any scenario violated.
+- **`compare novomodelo`'s Evaporation Slack Pos and Neg charts draw the
+  candidate run's P10-P90 band**, as its other violation charts do.
+
+#### All commands
+
+- **The bridge requires inewave 1.18.0 and idecomp 1.21.0 or newer**, the
+  releases that read `micropenalidades.dat`, the `dger.dat` line SAZ. GTMIN E
+  GTMAX and the `dadger.rvN` records VM and DF; installing the bridge into an
+  existing environment upgrades them.
+
+### Fixed
+
+#### NEWAVE
+
+- **`convert newave --study-months` and `--post-study-months`** started a plant
+  whose filling begins at or after the cutoff with its dead volume full; it now
+  starts at its `exph.dat` dead volume. Reconvert such NEWAVE cases; results
+  change.
+- **`convert newave` wrote a case that did not pass `novomodelo validate`** when
+  an `exph.dat` filling plant had its dead volume already full (100 % or more).
+  The plant now starts at its minimum storage with no filling and is listed in
+  a note. Reconvert such NEWAVE cases.
+- **`convert newave --force` removes a `post_study_stages.json` left in the
+  output directory by an earlier `convert decomp`**, which made novomodelo
+  refuse the case.
+
+#### DECOMP
+
+- **`convert decomp` reads a blank field inside a `dadger.rvN` or `dadgnl.rvN`
+  record as DECOMP does.** Such decks converted with the later values one stage
+  or block early; a blank `DP` duration or `CD` limit is now refused. Reconvert
+  such DECOMP cases; results change.
+- **`convert decomp` couples a plant that has `AC NUMPOS` and no `AC NPOSNW` on
+  its `NUMPOS` posto**. It used the `hidr.dat` posto, for both the boundary cuts
+  and the recent inflows in `boundary_conditions.json`. Reconvert DECOMP cases;
+  results change for those plants.
+- **`convert decomp` and `check decomp` stopped on a `dadgnl.rvN` `GL` record
+  with a blank patamar duration** when idecomp 1.21.0 or newer was installed.
+
+#### Check
+
+- **`check decomp` now fails a deck whose boundary cuts need a coupling
+  auxiliary plant that `convert decomp` refuses**, instead of passing it.
+  Convert such a deck with `--no-fcf`.
+
+#### Compare and dashboard
+
+- **The plant charts of `dashboard` drew a missing bound at 0 and hid a bound
+  of 0, and `compare`'s left out the spillage, diversion, pumping and thermal
+  bounds.** Both draw the bounds of the run's own solve, or the case files'
+  bounds when the run's output lacks `training/dictionaries/bounds.parquet`.
+- **`dashboard`'s Plant Explorer showed each thermal plant's dispatch cost and
+  generation energy as a mean over the stage's blocks**, not the stage's total,
+  on cases with more than one block per stage.
+
 ## 0.23.0
 
 Released 2026-12-04.

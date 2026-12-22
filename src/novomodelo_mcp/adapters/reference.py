@@ -10,7 +10,9 @@ Leitura confinada à raiz; conteúdo com teto. Sem regra de negócio.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -23,10 +25,15 @@ from urllib.parse import urlsplit
 from ..config import Settings
 from .discovery import find_novomodelo
 from .envelope import error
+from .novomodelo import version_cli
+from .state import state_dir
 from .subproc import NO_WINDOW
 
 _SCHEMA_EXPORT_CACHE: dict[str, str] = {}
 _SUFFIX = ".schema.json"
+
+#: A versão vira nome de pasta: só dígitos, letras, `.`, `+` e `-`, nunca `/` ou `..`.
+_SAFE_VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+-]*$")
 
 #: `tipo` é o NOME de um schema, nunca um caminho: "D:x" passaria por uma checagem de
 #: `/`, `\` e `..`, e no Windows a junção com a raiz iria para outro disco.
@@ -55,16 +62,53 @@ def _bundled_dir(name: str) -> str | None:
     return None
 
 
+def _executable_version(settings: Settings) -> str | None:
+    info = version_cli(settings=settings)
+    if info.get("status") != "ok":
+        return None
+    version = str(info.get("version") or "").strip().lstrip("vV")
+    if not _SAFE_VERSION.match(version) or ".." in version:
+        return None
+    return version
+
+
 def _export_schemas(settings: Settings) -> str | None:
-    """Exporta os schemas via `novomodelo schema export` para um cache temporário."""
+    """Exporta os schemas via `novomodelo schema export` para `state_dir/schemas/<versão>`.
+
+    Nunca no temporário do sistema: lá o nome é o mesmo para todas as contas, e quem
+    criar a pasta antes controla os schemas com que as edições são validadas.
+    """
     novomodelo = find_novomodelo(settings)
     if not novomodelo:
         return None
     cached = _SCHEMA_EXPORT_CACHE.get(novomodelo)
     if cached and Path(cached).is_dir():
         return cached
-    out = Path(tempfile.gettempdir()) / "novomodelo_mcp_schemas"
-    out.mkdir(parents=True, exist_ok=True)
+    version = _executable_version(settings)
+    if version is None:
+        return None
+    base = state_dir(settings) / "schemas"
+    out = base / version
+    if not out.is_dir():
+        base.mkdir(parents=True, exist_ok=True)
+        # Exporta numa pasta irmã e troca de uma vez: outro processo nunca lê uma
+        # exportação pela metade.
+        partial = Path(tempfile.mkdtemp(prefix=".export-", dir=base))
+        try:
+            if not _run_schema_export(novomodelo, partial):
+                return None
+            try:
+                os.replace(partial, out)
+            except OSError:
+                if not out.is_dir():
+                    return None
+        finally:
+            shutil.rmtree(partial, ignore_errors=True)
+    _SCHEMA_EXPORT_CACHE[novomodelo] = str(out)
+    return str(out)
+
+
+def _run_schema_export(novomodelo: str, out: Path) -> bool:
     try:
         # argv fixa, sem shell: nada vem do agente.
         proc = (
@@ -79,11 +123,8 @@ def _export_schemas(settings: Settings) -> str | None:
             )
         )
     except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode != 0:
-        return None
-    _SCHEMA_EXPORT_CACHE[novomodelo] = str(out)
-    return str(out)
+        return False
+    return proc.returncode == 0
 
 
 def schemas_root(settings: Settings) -> str | None:

@@ -171,7 +171,7 @@ The plane is fitted once per plant (§2.1–§2.8); a plant split across buses e
 
 ### 2.6 Computed FPHA Fitting Pipeline
 
-The computed-FPHA path produces hyperplanes from topology data in four stages: convex-hull fit → $k_{FPHA}$ correction → lateral-flow secant → optional plane reduction. The fit is resolved **per production-model entry** (per season or stage range), so planes can differ across the horizon for the same plant. Only the stages whose entry selects FPHA are fit; a stage of the same plant that uses another production model carries no planes. Results are expanded to per-stage hyperplane rows.
+The computed-FPHA path produces hyperplanes from topology data in four stages: upper-envelope fit → $k_{FPHA}$ correction → lateral-flow secant → optional plane reduction. The fit is resolved **per production-model entry** (per season or stage range), so planes can differ across the horizon for the same plant. Only the stages whose entry selects FPHA are fit; a stage of the same plant that uses another production model carries no planes. Results are expanded to per-stage hyperplane rows.
 
 #### 2.6.1 Grid and Cloud
 
@@ -182,15 +182,35 @@ The fitter evaluates the exact production function $\phi = (9.81\,\eta_h/1000) \
 
 Each cloud point is capped at the plant's installed capacity $\bar{G}_h$. Lateral flow is not a cloud dimension — it is fixed at zero throughout.
 
+**Grid check**: the fit reads the capped generation $G_{ij} = \min\big(\phi(V_i, Q_j), \bar{G}_h\big)$ at each grid point and its largest value $S = \max_{i,j} G_{ij}$. Every point must be finite and $S$ must be positive. A grid that fails, for example because the net head is not positive over the window, is an error that names the plant and the stage.
+
 **Plants without turbine capacity**: a plant has turbine capacity when its maximum turbined flow $q_{max}$ and its maximum generation $\bar{G}_h$ are both positive, each compared with a small absolute threshold in place of 0. Without it the cloud carries no production and no plane survives the hull: with $q_{max} = 0$ the flow axis collapses onto $q = 0$, where generation is zero, and with $\bar{G}_h = 0$ every point is capped at 0. Such a plant is modelled with zero productivity at every stage instead of a plane set; the [implementation notes](#no-turbine-capacity) give the threshold and how the plant is reported.
 
-**Run-of-river plants**: when the plant has a single fitting volume ($v_{min} \approx v_{max}$, or a single volume sample requested), two nearby volume samples are placed around the window's single volume to keep the 3-D hull non-degenerate (Implementation notes, "Run-of-river support"). Both samples see the head of that one volume, so $\gamma_v^m = 0$, which is the run-of-river semantics; a negligible rounding residual is set to exactly 0.
+**Run-of-river plants**: when the plant has a single fitting volume ($v_{min} \approx v_{max}$, or a single volume sample requested), two nearby volume samples are placed around the window's single volume (Implementation notes, "Run-of-river support"). Both samples see the head of that one volume, so the cloud's generation does not vary with storage and the fit takes the flow chain of §2.6.2, which gives $\gamma_v^m = 0$ exactly. This is the run-of-river semantics.
 
-**Determinism**: the cloud points and the hull output are canonically sorted, so the fitted hyperplanes are bit-identical regardless of input ordering and MPI rank count.
+**Determinism**: the cloud points and the hull output are canonically sorted, and the flow chain of §2.6.2 runs in ascending flow, so the fitted hyperplanes are bit-identical regardless of input ordering and MPI rank count.
 
-#### 2.6.2 Convex Hull
+#### 2.6.2 Upper Envelope
 
-The 3-D convex hull of the $(V, Q, \text{generation})$ cloud is computed via the qhull library. The **upper-envelope facets** — those whose outward normal has a positive generation component — are selected. Each is read as $\text{generation} = \gamma_0^m + \gamma_v^m V + \gamma_q^m Q$. Before the $k_{FPHA}$ correction of §2.6.3, the result is a **concave outer approximation** (the smallest concave function lying above $\min(\phi, \bar{G}_h)$ at the capped cloud points); non-concave regions of $\phi$ fall inside the hull and their facets drop out. Near-parallel coplanar facets arising from hull triangulation are deduplicated by exact coefficient comparison.
+The fit first measures how much generation varies with storage at a fixed flow, over the grid of §2.6.1:
+
+$$
+\Delta = \max_j \Big( \max_i G_{ij} - \min_i G_{ij} \Big)
+$$
+
+and compares it with a small fraction $\tau$ of $S$ (Implementation notes, "Computed-FPHA fitting behavior").
+
+**Flow chain** ($\Delta \le \tau S$). Generation does not depend on storage, up to the tolerance, so the fit is the upper concave chain of the points $\big(Q_j, \max_i G_{ij}\big)$, which starts at the origin $(0, 0)$. A middle point of the chain that lies at most a small fraction of $S$ above the chord through its neighbours is dropped. Each segment of the chain gives one plane with $\gamma_v^m = 0$, the first one through the origin ($\gamma_0^m = 0$), and the planes come out in ascending flow. The 3-D hull is not used on such a cloud: when $\phi$ is linear in $Q$, every point lies on one plane and the hull is degenerate. When $0 < \Delta \le \tau S$, a warning names the plant (Implementation notes, "Storage-independent fit warning").
+
+**Convex hull** ($\Delta > \tau S$). The 3-D convex hull of the $(V, Q, \text{generation})$ cloud is computed via the qhull library. The **upper-envelope facets** — those whose outward normal has a positive generation component — are selected. Each is read as $\text{generation} = \gamma_0^m + \gamma_v^m V + \gamma_q^m Q$. Before the $k_{FPHA}$ correction of §2.6.3, the result is a **concave outer approximation** (the smallest concave function lying above $\min(\phi, \bar{G}_h)$ at the capped cloud points); non-concave regions of $\phi$ fall inside the hull and their facets drop out. Near-parallel coplanar facets arising from hull triangulation are deduplicated by exact coefficient comparison. A qhull failure is an error that names the plant, the stage and qhull's exit code.
+
+**Check after the fit.** Before the $k_{FPHA}$ correction of §2.6.3, the planes of either path must bound the cloud from above at every grid point:
+
+$$
+\min_m \big( \gamma_0^m + \gamma_v^m V_i + \gamma_q^m Q_j \big) \ge G_{ij} - \epsilon S
+$$
+
+where $\epsilon$ is a small relative tolerance that grows with the number of flow points (Implementation notes, "Computed-FPHA fitting behavior"). The fit must also give at least one plane, with every coefficient finite. A fit that fails is an error that names the plant and the stage, and, for a point below the planes, the point's volume and turbined flow.
 
 #### 2.6.3 Least-Squares $k_{FPHA}$ Correction
 
@@ -508,6 +528,54 @@ These quantities do not enter the LP — they are accounting outputs derived fro
 
 The full FPHA production function (section 2) is multi-dimensional and concave; constant productivity is a scalar but per-plant. Neither can be summed across a cascade or scaled by inflow without a reference operating point. The energy-conversion scalars resolve this: each model is reduced to two numbers per (hydro, stage) — one from the reference-point evaluator, one from the useful-range mean evaluator — and those numbers are what the cascade-summation, ENA, EARM, and maximum-stored-energy formulas above can consume uniformly. The LP's production model does not use these scalars; it continues to enforce the full production model. They are accounting quantities that may also be used as coefficients of user-authored generic constraints, such as the security curve of §4.3 (see [LP Formulation §10](/en/math/lp-formulation#10-generic-constraints)).
 
+### 4.6 Turbinable Spillage and Spillage Energy
+
+The spillage $s_{h,k}$ of plant $h$ in block $k$ of stage $t$ splits into a turbinable part, the water the plant could have turbined within the room its turbined-flow and generation limits leave in the solved stage LP, and a non-turbinable part, the rest. The limits are the upper bounds of the stage LP at block $k$, in physical units.
+
+**Cell room.** Each (hydro, bus) cell $b \in \mathcal{B}_h$ has turbined flow $q_{h,b,k}$ with upper bound $\bar Q_{h,b}$ ([LP Formulation §8](/en/math/lp-formulation#8-variable-bounds-and-minimum-constraints)), which on a constant-productivity cell already holds the generation limits of its unit groups. The room of the cell is the flow left below that bound:
+
+$$
+r_{h,b,k} \;=\; \max\big(0,\; \bar Q_{h,b} - q_{h,b,k}\big)
+$$
+
+An FPHA cell also has generation $g_{h,b,k}$ with upper bound $\bar G_{h,b}$ ([LP Formulation §6](/en/math/lp-formulation#6-hydro-generation-constraints)). Where $\rho_{eq,h,t} > 0$, its room is also at most the flow its generation room converts to at the equivalent productivity:
+
+$$
+r_{h,b,k} \;=\; \min\Big( \max\big(0,\; \bar Q_{h,b} - q_{h,b,k}\big),\; \frac{\max\big(0,\; \bar G_{h,b} - g_{h,b,k}\big)}{\rho_{eq,h,t}} \Big)
+$$
+
+**Plant room.** With $Q_{h,k} = \sum_{b \in \mathcal{B}_h} q_{h,b,k}$ and $G_{h,k}$ the plant's turbined flow and generation in the block, the room of the plant is
+
+$$
+R_{h,k} \;=\; \min\Big( \sum_{b \in \mathcal{B}_h} r_{h,b,k},\;\; \max\big(0,\; \bar Q^{P}_{h,k} - Q_{h,k}\big),\;\; \frac{\max\big(0,\; \bar G^{P}_{h,k} - G_{h,k}\big)}{\rho^{conv}_{h,t}} \Big)
+$$
+
+$\bar Q^{P}_{h,k}$ and $\bar G^{P}_{h,k}$ are the right-hand sides of the plant's maximum turbined-flow and maximum generation rows at block $k$ ([Plant Minimum and Maximum](/en/math/lp-formulation#plant-minimum-and-maximum)): $\bar Q_h$ and $\bar G_h$ at a block where the row binds, and $+\infty$ at a block where it is free and on a plant without these rows. The converting productivity $\rho^{conv}_{h,t}$ is the constant productivity $\rho_{h,t}$ of section 1 at a stage where the plant uses constant productivity, and $\rho_{eq,h,t}$ at a stage where it uses FPHA. The generation term is left out where $\rho^{conv}_{h,t} = 0$ or $\bar G^{P}_{h,k}$ is infinite.
+
+**Turbinable and non-turbinable parts.**
+
+$$
+s^{T}_{h,k} \;=\; \min\Big( \max\big( \min(s_{h,k},\, R_{h,k}),\; 0 \big),\; \max(s_{h,k},\, 0) \Big),
+\qquad
+s^{N}_{h,k} \;=\; s_{h,k} - s^{T}_{h,k}
+$$
+
+For $s_{h,k} \ge 0$ the turbinable part is $\min(s_{h,k}, R_{h,k})$. A negative spillage, a solver round-off at a zero lower bound, gives $s^{T}_{h,k} = 0$ and $s^{N}_{h,k} = s_{h,k}$. No tolerance is applied to the parts: a part as small as the solver tolerance is kept as computed.
+
+**Energies.** In MW, at the equivalent productivity of §4.1:
+
+$$
+E^{s}_{h,k} = \rho_{eq,h,t}\, s_{h,k},
+\qquad
+E^{T}_{h,k} = \rho_{eq,h,t}\, s^{T}_{h,k},
+\qquad
+E^{N}_{h,k} = \rho_{eq,h,t}\, s^{N}_{h,k}
+$$
+
+The productivity is $\rho_{eq,h,t}$ on both production models, and the useful-range mean $\bar\rho_{eq,h,t}$ of §4.3 does not enter. Where $\rho_{eq,h,t} = 0$, the spillage still splits and the three energies are 0. The energies convert spilled water only and include no part of the difference between the exact production function and the generation of the FPHA planes.
+
+These quantities do not enter the LP. Like ENA and EARM in §4.4, they are accounting outputs derived from the LP solution.
+
 ## Implementation in Novomodelo
 
 The methodology above defines the hydro production models; the tabs below cover how Novomodelo's software surface configures, feeds, and reports on them.
@@ -667,8 +735,9 @@ options are ignored. The parquet schema:
 physical geometry. Novomodelo evaluates the exact production function on a
 (volume, turbined-flow) grid at spillage `= 0` — the flow axis starts at
 `q = 0`, whose zero-flow column anchors the lower closure, so there is no
-synthetic closing point and no spillage axis in the cloud — takes the 3-D
-convex hull of the resulting cloud with vendored qhull, applies a
+synthetic closing point and no spillage axis in the cloud — takes the upper
+envelope of the resulting cloud (the flow chain when generation does not vary
+with storage, otherwise the 3-D convex hull with vendored qhull), applies a
 least-squares $k_{FPHA}$ correction that scales the **whole affine plane**
 (intercept and slopes together, not just the intercept), and fits a per-plane
 lateral-flow secant. Planes are fit only on the stages whose entry selects
@@ -677,8 +746,8 @@ may use constant productivity; each FPHA stage needs an entry that carries an
 `fpha_config` (see
 [Production Model Files](/en/reference/case-format/production-models/#systemhydro_production_modelsjson)).
 Run-of-river plants (a single fitting volume) are supported: the
-fitter synthesizes two nearby volume samples to keep the hull non-degenerate,
-then snaps the resulting `gamma_v` to exactly `0`. See Implementation notes
+fitter places two nearby volume samples at the same forebay height and fits
+the flow chain, so `gamma_v` is exactly `0`. See Implementation notes
 for the full fitting-pipeline summary and methodology §2.6–§2.7 for the
 derivation.
 
@@ -702,7 +771,7 @@ All fields except `source` are optional:
 
 | Field                            | Default | Description |
 | -------------------------------- | ------- | ----------- |
-| `volume_discretization_points`   | 5       | Number of volume grid points for fitting. `1` selects the single-volume fit of a run-of-river plant; otherwise it must be `>= 2`. With a single fitting volume the fitter synthesizes two nearby volume samples and snaps `gamma_v` to exactly `0` (see Implementation notes). |
+| `volume_discretization_points`   | 5       | Number of volume grid points for fitting. `1` selects the single-volume fit of a run-of-river plant; otherwise it must be `>= 2`. With a single fitting volume the fitter places two nearby volume samples at the same forebay height and fits the flow chain, so `gamma_v` is exactly `0` (see Implementation notes). |
 | `turbine_discretization_points`  | 5       | Number of turbined-flow grid points. Must be `>= 2`. |
 | `fitting_window`                 | null    | Optional volume range for fitting; absent uses the plant's storage range, `min_storage_hm3` to `max_storage_hm3`, and each set bound is clamped into it. |
 | `turbined_fit_max_m3s`           | null    | Upper end (m³/s) of the turbined-flow axis of the fitting grid, $q^{fit}_{max}$ in §2.6.1; the axis starts at `0`. Finite and `> 0`, else rejected at load. Absent uses the plant's `max_turbined_m3s`. It may lie below or above `max_turbined_m3s`; the LP turbined-flow bounds stay the plant's own. |
@@ -890,10 +959,12 @@ Each row names a data source, the fields the methodology above reads from it, an
 | `hydro_models/fpha_hyperplanes.parquet` | Fitted hyperplane coefficients when `fpha_config.source` is `"computed"`, written only when at least one plant has fitted planes (for example, a computed-FPHA plant with no [turbine capacity](/en/math/hydro-production-models#no-turbine-capacity) has none) — the same schema as the `system/fpha_hyperplanes.parquet` input, so it round-trips: copy it into `system/` and switch `source` to `"precomputed"` to reuse a prior fit without refitting. See the Implementation notes tab, "Round-trip parquet export", for the workflow. |
 | `hydro_models/evaporation_models.parquet` | Fitted per-hydro evaporation-model coefficients — written whenever **any** evaporation model was built (not gated on an exports flag; absent when no plant declares evaporation). |
 | `hydro_models/fpha_deviation_points.parquet` | Per-plane FPHA fit-deviation sample points — a fitting diagnostic. Written **only** when the `exports.fpha_deviation_points` flag is enabled (**default off**) **and** at least one deviation point exists; absent otherwise. |
-| Hydro generation and storage output columns | Per-(stage, block, hydro) dispatch results (turbined flow, spillage, generation, storage) written alongside every other entity's output rows — the plant total, unchanged by bus-partitioning. |
+| Hydro generation and storage output columns | Per-(stage, block, hydro) dispatch results (turbined flow, spillage, generation) and a stage row per (stage, hydro), with a null `block_id`, for the values that exist once per stage (such as the incremental inflow and the storage, filling and withdrawal violations), written alongside every other entity's output rows — the plant total, unchanged by bus-partitioning. |
 | Energy-conversion columns of `simulation/hydros/` | The reference-point (`equivalent_productivity_mw_per_m3s`, `accumulated_productivity_mw_per_m3s`) and useful-range mean (`integrated_*`) productivities, `incremental_inflow_energy_mw`, and stored energy in MWh and MW (`stored_energy_{initial,final}_{mwh,mw}`) — see §4 above and the Output Format reference. |
 | Tailrace columns of `simulation/hydros/` | `tailrace_flow_m3s`, `tailrace_level_m` and `net_head_m`: the nonlinear production function's tailrace flow, tailrace level and net head at the solved flows (§2.2); null unless the plant uses computed FPHA at the stage — see the Output Format reference. |
+| Spillage split columns of `simulation/hydros/` | `turbinable_spillage_m3s` and `non_turbinable_spillage_m3s`, the parts of the block's spillage within and above the plant's turbinable room, and `spillage_energy_mw`, `turbinable_spillage_energy_mw` and `non_turbinable_spillage_energy_mw`, the spillage and its two parts at the stage's equivalent productivity (§4.6), on block rows (schema: [Simulation Output](/en/reference/output/simulation/#simulationhydros)). |
 | `simulation/hydro_bus_generation/` | Per-(stage, block, hydro, bus) cell dispatch results — `turbined_m3s`, `generation_mw`, `generation_mwh`; `bus_id` always non-null. See Implementation notes for the exact-sum caveat on the `generation_mw` column. |
+| `simulation/fpha_active_planes/` | The FPHA planes that carry a price, per (stage, block, hydro, bus), and the price of each; written only when [`exports.duals`](/en/running/configuration/#exportsduals) exports the family (schema: [Simulation Output](/en/reference/output/simulation/#simulationfpha_active_planes)). |
 | `simulation/in_transit/` | Per-(stage, downstream hydro, maturity lag) in-transit water volumes on declared travel-time arcs, including the delayed arrival that enters the receiving plant's water balance; written only when a travel-time arc is declared (schema: [Simulation Output](/en/reference/output/simulation/#simulationin_transit)). |
 | `simulation/transit_seed/` | Scenario-level rolling release-window seed for a declared travel-time arc — five columns (`scenario_id`, `hydro_id`, `start_date`, `end_date`, `value_m3s`), carrying no stage/node prefix. Written only when a travel-time arc is declared; absent otherwise. Feeds a continuing run's own `hydros[].past_defluences` in `boundary_conditions.json` (study chaining). |
 
@@ -922,7 +993,24 @@ pointwise minimum there. The upper end `turbined_fit_max_m3s` of the flow
 axis and the upper end `spillage_fit_max_m3s` of the lateral-flow sample are
 set per production-model entry (Configure tab).
 
-The 3-D convex hull's upper-envelope facets are corrected by a single
+The upper envelope (§2.6.2) is the flow chain when the volume spread $\Delta$ is
+at most `1e-6` of the largest generation $S$ on the grid, and the 3-D convex hull
+otherwise. The flow chain drops a middle point that lies at most `1e-12`·$S$ above
+the chord through its neighbours. The check after the fit admits a grid point up
+to $\epsilon S$ above the lowest plane, with
+$\epsilon$ = `1e-9` + (`turbine_discretization_points` − 2)·`1e-12`. Each of
+these failures is an error that names the plant and the first study stage of the
+fit:
+
+- a grid point that is not finite, or no positive generation on the grid (the
+  message asks to check that the net head is positive over the fitting grid),
+- a qhull failure, with qhull's exit code,
+- no plane that bounds the cloud from above,
+- a plane with a non-finite coefficient,
+- planes that pass below a grid point by more than the tolerance, with the
+  point's volume and turbined flow.
+
+The planes of the upper envelope are corrected by a single
 least-squares $k_{FPHA}$ scalar. That correction scales the **whole affine
 plane** — intercept and both slopes together — not just the intercept, unlike
 the `kappa` factor of precomputed planes, which scales the intercept only
@@ -942,18 +1030,18 @@ production models are built: consecutive segments of a family must meet (the pre
 `outflow_max_m3s` and the next `outflow_min_m3s` differ by at most `1e-6` m³/s) and give the same
 level at the shared boundary, to within the larger of `0.001` m and `1e-4` of the larger of the two
 levels. A gap, an overlap or a level mismatch beyond these bounds is an error that names the plant by
-id and the boundary.
+name and id, and the boundary.
 
 ### Run-of-river support
 
 A plant whose fitting window collapses to a single volume (constant
-forebay) is fit by placing two samples around the window's lower bound, each
+forebay), or whose `volume_discretization_points` is `1`, is fit by placing two samples around the window's lower bound, each
 offset by the larger of half a percent of the plant's useful storage and `1`
 hm³, so a plant with no useful storage still gets two distinct samples. The
 samples are not clamped into the volume-height curve. Both samples use the
-forebay height of that single volume, so `gamma_v` is `0` by construction,
-and a residual of at most `1e-6` MW per hm³ from rounding is set to exactly
-`0`. This enforces the run-of-river semantics (generation on these planes does
+forebay height of that single volume, so the cloud's generation does not vary
+with storage, the fit takes the flow chain of §2.6.2, and `gamma_v` is exactly
+`0` on every plane. This enforces the run-of-river semantics (generation on these planes does
 not vary with storage) and is why run-of-river plants are supported on the
 computed path rather than rejected.
 
@@ -978,7 +1066,7 @@ computed-FPHA prerequisites apply to a computed plant: `tailrace`,
 A warning names the plant; `novomodelo validate` and `novomodelo run` both print it:
 
 ```text
- WARN hydro UHE1 (id=0) requests FPHA but has no turbine capacity (max_turbined_m3s = 0, max_generation_mw = 50); modeling it with zero productivity
+ WARN Hydro "UHE1" (id=0) requests FPHA but has no turbine capacity (max_turbined_m3s = 0, max_generation_mw = 50); modeling it with zero productivity
 ```
 
 Every MPI rank prepares the production models, so a multi-rank run prints the
@@ -1006,7 +1094,7 @@ relative mean-absolute deviation. When it exceeds 5%, a warning is logged
 naming the plant and stage:
 
 ```
-FPHA fit for hydro UHE Example (stage 3) deviates 6.2% from the exact production function (mean |Δ| 4.1 MW, max 9.7 MW); the convex-hull approximation is poor here — typically a strongly non-concave production surface that no single α correction can track
+FPHA fit for Hydro "UHE Example" (id=0) (stage 3) deviates 6.2% from the exact production function (mean |Δ| 4.1 MW, max 9.7 MW); the convex-hull approximation is poor here — typically a strongly non-concave production surface that no single α correction can track
 ```
 
 The warning is informational — the run continues with the fitted planes. A
@@ -1015,13 +1103,30 @@ that no single $k_{FPHA}$ scalar can track well; narrowing `fitting_window`,
 lowering `turbined_fit_max_m3s` or raising the discretization point counts are
 the usual remedies.
 
+### Storage-independent fit warning
+
+A plant whose generation varies with storage by more than 0 but by at most
+`1e-6` of its largest generation on the fitting grid is also fit by the flow
+chain, so its planes have `gamma_v` = 0. A warning names the plant once, with
+the largest ratio $\Delta / S$ over its fitted stages. `novomodelo validate` and
+`novomodelo run` both print it:
+
+```text
+ WARN the FPHA fit for Hydro "H0-RunOfRiver" (id=0) treats generation as independent of storage, although it varies with storage by up to 4.41450e-7 of the largest generation on the fitting grid; the fitted planes have gamma_v = 0
+```
+
+A plant whose generation does not vary with storage at all, a run-of-river
+plant included, gets no warning.
+
 ### Determinism guarantees
 
 The fitting cloud points and the hull output are canonically sorted, so
 fitted hyperplanes are bit-identical regardless of input ordering and MPI
 rank count. The `fpha_plane_reduction` distance method's sampled draws are
 seeded from stable plant/stage/plane-pair identity — never wall clock or MPI
-rank — so its merges are equally reproducible.
+rank — so its merges are equally reproducible. When the fits of two or more
+plants fail, the error names the first of them in plant order, whatever the
+thread count.
 
 ### Evaporation: disabled on zero area, rejected on missing geometry
 

@@ -484,7 +484,7 @@ Novomodelo models the commissioning of new hydro plants with a **filling period*
 - Natural inflow flows freely through the ordinary water balance — there is no retention or impound cap diverting inflow to storage
 - Storage is allowed below $\underline{V}_h$ (the operating min-storage slack is absent)
 - Outflow is limited to spillage (turbines not operational), with the minimum-outflow slack $\sigma^{o-}_{h,k}$ if environmental flow cannot be met. Spillage is a **free** decision during filling — a real impounding reservoir can shed inflow it cannot yet hold — in contrast to the PreFilling state, where spillage is frozen to zero
-- A **per-stage filling floor** $v_h \geq V^{\text{target}}_t$ requires the reservoir to stay on a minimum-accumulation schedule set by its minimum filling rate. The floor reaches the dead volume exactly at the last filling stage; Novomodelo expects its slack $\sigma^{fill}_h$ to be priced **below** deficit (a fill schedule is not defended as hard as load serving)
+- A **per-stage filling floor** $v_h \geq V^{\text{target}}_t$ requires the reservoir to stay on a minimum-accumulation schedule set by its minimum filling rate. The floor rises from the storage the plant starts filling with and reaches the dead volume by the last filling stage when the plant enters service within the study; Novomodelo expects its slack $\sigma^{fill}_h$ to be priced **below** deficit (a fill schedule is not defended as hard as load serving)
 
 When the plant enters service at its entry stage, its dead volume returns as a soft floor with slack $\sigma^{v-}_h$. For the per-stage floor trajectory and the penalty ordering, see [Penalty System](/en/math/penalty-system).
 
@@ -719,7 +719,7 @@ connects buses with one or more line entries:
 | `capacity.direct_mw`  | number          | Yes      | Hard upper bound on the direct-direction flow variable, MW.                                                                                                                    |
 | `capacity.reverse_mw` | number          | Yes      | Hard upper bound on the reverse-direction flow variable, MW.                                                                                                                   |
 | `losses_percent`      | number          | No       | Transmission loss as a percentage of transmitted power, used **for reporting only**. Defaults to `0.0`. It does **not** enter the dispatch LP (load-balance flow coefficients are exactly $\pm 1$); Novomodelo computes `losses_mw = (losses_percent/100)·(f⁺+f⁻)` post-hoc and writes it under `simulation/exchanges/` (see the I·O tab). |
-| `exchange_cost`       | number or null  | No       | Entity-level override of the flow regularization cost. Falls back to the global `penalties.json` default — see the [Penalty System](/en/math/penalty-system#implementation-in-novomodelo) Configure tab for the full resolution cascade. |
+| `exchange_cost`       | number or null  | No       | Entity-level override of the flow regularization cost; finite and `> 0`. Falls back to the global `penalties.json` default — see the [Penalty System](/en/math/penalty-system#implementation-in-novomodelo) Configure tab for the full resolution cascade. |
 
 Stage-varying capacity is supplied via `constraints/line_bounds.parquet`,
 which accepts sparse `(line_id, stage_id)` rows carrying `direct_mw` and/or
@@ -1128,7 +1128,7 @@ before the plant can generate.
 | Field                  | Required | Description |
 | ---------------------- | -------- | ----------- |
 | `start_stage_id`       | Yes      | Stage index at which filling begins (inclusive); filling runs through the stage before `entry_stage_id`. |
-| `filling_min_rate_m3s` | No       | Per-stage minimum accumulation rate [m³/s], defaulting to `0.0` when omitted: anchors a per-stage minimum end-of-stage storage target that ramps to `min_storage_hm3` by the last filling stage. It is **not** an applied inflow and **not** a cap — natural inflow and upstream cascade releases still flow through the ordinary water balance; there is no retention or impound mechanism that diverts inflow into storage. |
+| `filling_min_rate_m3s` | No       | Per-stage minimum accumulation rate [m³/s], defaulting to `0.0` when omitted: sets a per-stage minimum end-of-stage storage target that grows at this rate from `start_stage_id`, starting from the plant's `storage_hm3` in `boundary_conditions.json` (0 without one), and never exceeds the stage's `min_storage_hm3`. It is **not** an applied inflow and **not** a cap — natural inflow and upstream cascade releases still flow through the ordinary water balance; there is no retention or impound mechanism that diverts inflow into storage. |
 
 The target trajectory and its soft-floor penalty are covered in
 [Penalty System §6](/en/math/penalty-system#dead-volume-filling-specifics); the
@@ -1158,7 +1158,8 @@ values.
 ```
 
 When present, every field is optional and independently falls back to the
-global default from `penalties.json`; the block accepts exactly the keys above and rejects any unknown field. The directional evaporation and withdrawal
+global default from `penalties.json`; the block accepts exactly the keys above and rejects any unknown field. A value
+given must be `>= 0`. The directional evaporation and withdrawal
 costs have no key in this block; a plant takes each
 from the block's matching symmetric cost when the block sets it, else from `penalties.json`
 ([Penalty System — Directional evaporation and
@@ -1266,7 +1267,7 @@ For the complete field-by-field schema of every file above, see the
 | File / column group     | Role                                                                                                                                                              |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `simulation/buses/`      | Per-(stage, block, bus) load balance results: `load_mw`, `deficit_mw`, `excess_mw` (and their `_mwh` energy equivalents), and `spot_price` — the energy-balance dual, excluding load-dependent generic-constraint terms. |
-| `simulation/exchanges/`  | Per-(stage, block, line) flow results: `direct_flow_mw`, `reverse_flow_mw`, `net_flow_mw` (and `_mwh`), transmission `losses_mw`/`losses_mwh`, and the monetary `exchange_cost` attributed to that line's flow. |
+| `simulation/exchanges/`  | Per-(stage, block, line) flow results: `direct_flow_mw`, `reverse_flow_mw`, `net_flow_mw` (and `_mwh`), transmission `losses_mw`/`losses_mwh`, the monetary `exchange_cost` attributed to that line's flow, the line's `direct_capacity_mw`, `reverse_capacity_mw` and `loading_percent`, and the price of the capacity in each direction, `direct_exchange_benefit_per_mwh` and `reverse_exchange_benefit_per_mwh`. |
 
 A generic constraint can address this same net line flow by bus pair, when
 one line connects the pair — `line_exchange(source_bus=X, target_bus=Y)` folds

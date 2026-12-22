@@ -21,10 +21,13 @@ Export is off by default.
 | `stochastic/correlation.json`                | Always                        | Same as input `scenarios/correlation.json`               |
 | `stochastic/fitting_report.json`             | Estimation ran                | JSON diagnostic report (see below)                       |
 | `stochastic/noise_openings.parquet`          | Always                        | Same schema as `scenarios/noise_openings.parquet`        |
-| `stochastic/load_seasonal_stats.parquet`     | A load model has `std_mw > 0` | Same as input `scenarios/load_seasonal_stats.parquet`    |
+| `stochastic/load_seasonal_stats.parquet`     | A load model has `std_mw > 0`, or the load scheme is `external` | Same as input `scenarios/load_seasonal_stats.parquet`    |
 
 The five unconditional files hold the model the run used, whether Novomodelo
 estimated it from `inflow_history.parquet` or read it from `scenarios/`.
+For a class on the `external` scheme in training, the statistics of every load
+bus, and of every hydro with AR order 0 and no annual component, are the mean and
+standard deviation of the external scenario file at each stage.
 `fitting_report.json` is written only when Novomodelo estimated part or all of the
 inflow model (its seasonal statistics, its AR coefficients or both) from
 `inflow_history.parquet`.
@@ -44,9 +47,7 @@ for the 4-column schema (`stage_id`, `opening_index`, `entity_index`, `value`).
 For a generated tree the values are the openings after moment matching
 ([`training.scenario_source.openings`](/en/running/configuration/#trainingscenario_sourceopenings)),
 so a run that reads the copy uses them as supplied.
-The exported `stage_id` is the 0-based stage position, while the input file
-requires the declared stage id, so a copy loads only when the declared stage
-ids are 0, 1, 2, ….
+The exported `stage_id` is the declared study stage id, as in the input file.
 
 **Methodology:** [Scenario Generation](/en/math/scenario-generation)
 

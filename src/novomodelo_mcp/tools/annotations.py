@@ -14,7 +14,7 @@ from __future__ import annotations
 from mcp.types import ToolAnnotations
 
 #: Só lê: não altera nenhum arquivo do usuário. Pode gravar cache ou estado
-#: interno do próprio MCP (ex.: calibração em state_dir, schemas em /tmp).
+#: interno do próprio MCP (ex.: calibração e schemas exportados em state_dir).
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
 #: Só lê, e consulta a rede (domínios oficiais; sem rede, devolve aviso).

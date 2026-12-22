@@ -607,13 +607,14 @@ For the complete field-by-field schema of each file above, see the
 
 | File | Role |
 | ---- | ---- |
-| `simulation/thermals/` | Per-(stage, block, thermal) dispatch results — generation, cost, and (for anticipated plants) `is_anticipated`, `anticipated_committed_mw`, `anticipated_decision_mw`. |
+| `simulation/thermals/` | Per-(stage, block, thermal) dispatch results: generation and cost. An anticipated plant also has one stage row per stage, with a null `block_id`, carrying `anticipated_committed_mw` and `anticipated_decision_mw`. `is_anticipated` is on every row. |
 | `simulation/contracts/` | Per-(stage, block, contract) dispatch results — `power_mw`, `energy_mwh`, `price_per_mwh`, `total_cost`, `operative_state_code`. Contract cost has its own `contract_cost` column in `simulation/costs/`. |
 | `simulation/pumping_stations/` | Per-(stage, block, station) pumped-flow results and a `pumping_cost` column that is always `0`: pumping carries no objective cost, and its power enters the bus balance (see the Implementation notes tab). |
 | `simulation/non_controllables/` | Per-(stage, block, source) `generation_mw`, `available_mw`, `curtailment_mw`, `curtailment_cost`. |
 | `simulation/costs/` | Per-stage cost breakdown; thermal fuel cost, contract cost, and curtailment cost each contribute their own column. |
 | `generic_constraints/rows.parquet`, `terms.parquet`, `data_reads.parquet` | The resolved form of every generic constraint the solver actually built: its LP rows with their bounds, their terms, and the plant capacities they read as data — written by training whenever the study has generic constraints (schemas: [Simulation Output](/en/reference/output/simulation/#generic_constraintsrowsparquet)). |
 | `simulation/anticipated_lanes/` | Post-horizon commitments the study decides, one row per scenario and decision at its decision stage; written only when the study declares `post_study_thermal_stages` in `stages.json` (see [Post-study calendars](/en/reference/case-format/stages/#post-study-calendars); schema: [Simulation Output](/en/reference/output/simulation/#simulationanticipated_lanes)). |
+| `simulation/anticipated_in_transit/` | Anticipated commitments decided before the stage and not yet delivered, with the power and the price of each (schema: [Simulation Output](/en/reference/output/simulation/#simulationanticipated_in_transit)). |
 | `anticipated/fixed_deliveries.parquet` | Run-level echo of every commitment **decided before the study** and delivered past the horizon (for the equivalent term in other planning tools, see the [Glossary](/en/reference/glossary)); no cost column, since that fuel is sunk and enters no objective (schema and write conditions: [Simulation Output](/en/reference/output/simulation/#anticipatedfixed_deliveriesparquet)). |
 
 For the complete output schema (columns, types, file layout), see the

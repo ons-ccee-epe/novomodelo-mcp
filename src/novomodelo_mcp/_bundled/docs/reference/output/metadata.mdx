@@ -1,6 +1,6 @@
 ---
 title: Metadata Files
-description: The run metadata novomodelo run writes for training and simulation, the stochastic-model provenance record, and the boundary reconciliation record, field by field.
+description: The run metadata novomodelo run writes for training and simulation, the stochastic-model provenance record, the boundary reconciliation record and the forward-pass export record, field by field.
 ---
 
 Both `training/metadata.json` and `simulation/metadata.json` use an atomic
@@ -22,8 +22,8 @@ rules nor its iteration budget ended it at that iteration: a signal to
 signal stop. Every other ending reads `"complete"`, a failed training included,
 so read `convergence.termination_reason` (`"error"` on a failure) and the exit
 code. `convergence.achieved` is `true` when the stopping rules ended training
-with a `gap` or `bound_stalling` rule triggered at that iteration. For
-simulation, read `scenarios.failed`.
+with a `gap` or `bound_stalling` rule triggered at that iteration. A
+simulation that fails writes no `simulation/metadata.json`.
 
 Both files are plain JSON, so `jq` reads them directly. For a script or CI
 check, see [Output format](/en/reference/cli-reference/#output-format) in the CLI
@@ -49,13 +49,13 @@ single file. The `convergence` block records how the run stopped.
 ```json
 {
   "software": "novomodelo",
-  "software_version": "0.23.0",
+  "software_version": "0.24.1",
   "hostname": "<hostname>",
   "solver": "highs",
   "solver_version": "1.13.1",
   "started_at": "<timestamp>",
   "completed_at": "<timestamp>",
-  "duration_seconds": 0.159,
+  "duration_seconds": 0.514,
   "status": "complete",
   "configuration": {
     "seed": null,
@@ -101,16 +101,16 @@ single file. The `convergence` block records how the run stopped.
     "first_try": 5632,
     "retried": 0,
     "failed": 0,
-    "forward_solve_seconds": 0.017105858999999897,
-    "backward_solve_seconds": 0.07847497199999985,
+    "forward_solve_seconds": 0.049355848999999785,
+    "backward_solve_seconds": 0.2520995439999996,
     "parallelism": 1
   },
   "setup": {
-    "load_seconds": 0.030573568,
-    "stochastic_fit_seconds": 0.000090064,
-    "production_fit_seconds": 0.000047597,
-    "evaporation_fit_seconds": 9.41e-7,
-    "broadcast_seconds": 0.000371476
+    "load_seconds": 0.067935226,
+    "stochastic_fit_seconds": 0.000108641,
+    "production_fit_seconds": 0.000050736,
+    "evaporation_fit_seconds": 1.428e-6,
+    "broadcast_seconds": 0.000739659
   },
   "distribution": {
     "backend": "local",
@@ -121,7 +121,9 @@ single file. The `convergence` block records how the run stopped.
     "hosts": [
       {
         "hostname": "<hostname>",
-        "ranks": [0]
+        "ranks": [
+          0
+        ]
       }
     ]
   }
@@ -133,7 +135,7 @@ single file. The `convergence` block records how the run stopped.
 | Name                       | Type   | Nullable | Units | Description                                                                                                                                                        |
 | -------------------------- | ------ | -------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `software`                 | string | No       | —     | Name of the software that produced this output: `"novomodelo"`.                                                                                                         |
-| `software_version`         | string | No       | —     | Version of that software, for example `"0.23.0"`.                                                                                                                  |
+| `software_version`         | string | No       | —     | Version of that software, for example `"0.24.1"`.                                                                                                                  |
 | `hostname`                 | string | No       | —     | Hostname of the machine that ran training.                                                                                                                         |
 | `solver`                   | string | No       | —     | LP solver backend: `"highs"` or `"clp"`.                                                                                                                           |
 | `solver_version`           | string | Yes      | —     | Version string of the linked LP solver library. Omitted when not available.                                                                                        |
@@ -142,6 +144,7 @@ single file. The `convergence` block records how the run stopped.
 | `duration_seconds`         | number | No       | s     | Total training wall-clock duration in seconds.                                                                                                                     |
 | `status`                   | string | No       | —     | `"partial"` when a shutdown request alone ended training (then `convergence.termination_reason` is `"graceful_shutdown"`), `"complete"` otherwise, a failed training included; `convergence.termination_reason` records how the run ended (`"error"` when training stopped on a failure). |
 | `production_fit_deviation` | object | Yes      | —     | Run-level rollup of the per-entity production-model fit deviation (informational, never hashed). Omitted when the run fitted no model whose deviation is measured. |
+| `duals` | object | Yes | — | The [`exports.duals`](/en/running/configuration/#exportsduals) setting applied to the exported forward passes. Omitted when the run exports none. |
 
 **`configuration` fields:**
 
@@ -157,7 +160,7 @@ single file. The `convergence` block records how the run stopped.
 
 | Name                              | Type    | Nullable | Units | Description                                                   |
 | --------------------------------- | ------- | -------- | ----- | ------------------------------------------------------------- |
-| `problem_dimensions.num_stages`   | integer | No       | —     | Number of stages: the study stages plus any pre-study stages. |
+| `problem_dimensions.num_stages`   | integer | No       | —     | Number of study stages, without the pre-study stages.         |
 | `problem_dimensions.num_hydros`   | integer | No       | —     | Total number of hydro plants.                                 |
 | `problem_dimensions.num_thermals` | integer | No       | —     | Total number of thermal plants.                               |
 | `problem_dimensions.num_buses`    | integer | No       | —     | Total number of buses.                                        |
@@ -270,6 +273,13 @@ machine load and are excluded from any parity computation.
 | `production_fit_deviation.worst_entry.mean_abs`  | number  | No       | —     | Mean absolute deviation magnitude of the worst entry.                             |
 | `production_fit_deviation.worst_entry.max_abs`   | number  | No       | —     | Max absolute deviation magnitude of the worst entry.                              |
 
+**`duals` fields** (absent when the run exports no forward passes):
+
+| Name | Type | Nullable | Units | Description |
+| --- | --- | --- | --- | --- |
+| `duals.method` | string | No | — | The configured `method`: `"default"`, `"selected"` or `"all"`. |
+| `duals.families` | array | No | — | The exported families: empty under `"default"`, the listed ones under `"selected"` and every family under `"all"`. |
+
 ---
 
 ## `simulation/metadata.json`
@@ -288,18 +298,17 @@ LP solver statistics, and distribution information.
 ```json
 {
   "software": "novomodelo",
-  "software_version": "0.23.0",
+  "software_version": "0.24.1",
   "hostname": "<hostname>",
   "solver": "highs",
   "solver_version": "1.13.1",
   "started_at": "<timestamp>",
   "completed_at": "<timestamp>",
-  "duration_seconds": 0.347,
+  "duration_seconds": 0.725,
   "status": "complete",
   "scenarios": {
     "total": 100,
-    "completed": 100,
-    "failed": 0
+    "completed": 100
   },
   "cost": {
     "mean_cost": 12865159.706109216,
@@ -310,8 +319,12 @@ LP solver statistics, and distribution information.
     "first_try": 400,
     "retried": 0,
     "failed": 0,
-    "solve_seconds": 0.11002503900000005,
+    "solve_seconds": 0.4057915,
     "parallelism": 1
+  },
+  "duals": {
+    "method": "default",
+    "families": []
   },
   "distribution": {
     "backend": "local",
@@ -322,7 +335,9 @@ LP solver statistics, and distribution information.
     "hosts": [
       {
         "hostname": "<hostname>",
-        "ranks": [0]
+        "ranks": [
+          0
+        ]
       }
     ]
   }
@@ -334,7 +349,7 @@ LP solver statistics, and distribution information.
 | Name               | Type   | Nullable | Units | Description                                                                 |
 | ------------------ | ------ | -------- | ----- | --------------------------------------------------------------------------- |
 | `software`         | string | No       | —     | Name of the software that produced this output: `"novomodelo"`.                  |
-| `software_version` | string | No       | —     | Version of that software, for example `"0.23.0"`.                           |
+| `software_version` | string | No       | —     | Version of that software, for example `"0.24.1"`.                           |
 | `hostname`         | string | No       | —     | Hostname of the machine that ran simulation.                                |
 | `solver`           | string | No       | —     | LP solver backend: `"highs"` or `"clp"`.                                    |
 | `solver_version`   | string | Yes      | —     | LP solver library version string. Omitted when not available.               |
@@ -342,6 +357,7 @@ LP solver statistics, and distribution information.
 | `completed_at`     | string | No       | —     | ISO 8601 timestamp when simulation completed.                               |
 | `duration_seconds` | number | No       | s     | Total simulation wall-clock duration in seconds.                            |
 | `status`           | string | No       | —     | `"complete"` when the simulation ran; `"partial"` when a signal stop skipped it (no scenario ran). |
+| `duals` | object | Yes | — | The [`exports.duals`](/en/running/configuration/#exportsduals) setting applied to the simulation tables. Omitted on a skipped simulation. |
 
 **`scenarios` fields:**
 
@@ -349,7 +365,6 @@ LP solver statistics, and distribution information.
 | --------------------- | ------- | -------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
 | `scenarios.total`     | integer | No       | —     | Number of scenarios whose output partitions were written; on a skipped simulation (`status` `"partial"`), the number of scenarios the run was configured to simulate, with `completed` `0`. |
 | `scenarios.completed` | integer | No       | —     | Number of scenarios whose output partitions were written.                                                                |
-| `scenarios.failed`    | integer | No       | —     | Number of scenarios whose output partitions could not be written; a failed LP solve stops the run with an error instead. |
 
 **`cost` fields** (`null` on a skipped simulation):
 
@@ -370,6 +385,8 @@ LP solver statistics, and distribution information.
 | `solve_stats.parallelism`     | integer | Yes      | —     | Worker count used during simulation: the worker threads per rank times the number of MPI ranks. |
 
 Under MPI the counts and `solve_seconds` are sums over every rank.
+
+The `duals` object has the same field structure as in `training/metadata.json`.
 
 The `distribution` object has the same field structure as in `training/metadata.json`.
 See the **`distribution` fields** table above.
@@ -450,6 +467,8 @@ Records how the boundary policy's state slots were reconciled onto this study's 
 | `report.straddling_slots`                           | array   | No       | —     | Slot objects, one per straddling target slot, in ascending target position. Empty when none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `report.filled_from_storage_slots`                  | array   | No       | —     | Slot objects, one per target slot filled from storage, in ascending target position. Empty when none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `report.transit_bucket_mapping`                     | array   | No       | —     | Mapping entries, one per in-transit bucket target slot with an arrival date, in ascending target position. A structural pad slot has no arrival date and no entry. Empty when none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `report.par_order_differences`                      | array   | No       | —     | PAR-order differences, one per hydro and season where the source's PAR order differs from the study's at a season the study's stages reach, in ascending `(hydro_id, season)` order. Such a difference does not refuse the load. Empty when none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `report.destination_inflow_scheme`                  | string  | Yes      | —     | The study's training inflow sampling scheme: `in_sample`, `out_of_sample`, `external` or `historical`. `novomodelo run` and the Python bindings always set it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 **Slot object fields** (each element of `report.dropped_source_slots`, `report.straddling_slots` and `report.filled_from_storage_slots`, and each `target` and `sources[].slot` of a mapping entry):
 
@@ -459,7 +478,7 @@ Records how the boundary policy's state slots were reconciled onto this study's 
 | `entity_id`      | integer | No       | —     | Id of the owning entity. For a `"transit-bucket"` slot, the receiving (downstream) hydro.                                                                                                                                                   |
 | `subindex`       | integer | No       | —     | Secondary slot index. For a `"transit-bucket"` slot, the maturity lag (1-based, as `lag` in `simulation/in_transit/`).                                                                                                                      |
 | `interval`       | array   | Yes      | —     | Two-element array `[start, end]` of ISO dates with `end` exclusive: the arrival stage of a `"transit-bucket"` slot or the delivery interval of an `"anticipated"` slot. `null` for every other family and when the stamp cannot be decoded. |
-| `reference_date` | string  | Yes      | —     | ISO reference date of an `"inflow-lag"` slot. `null` for every other family and when the stamp cannot be decoded.                                                                                                                           |
+| `reference_date` | string  | Yes      | —     | ISO start date of the seasonal period an `"inflow-lag"` slot holds: the month, ISO week or custom season of lag `subindex`. `null` for every other family, for an undated lag and when the stamp cannot be decoded.                         |
 
 **Mapping entry fields** (each element of `report.transit_bucket_mapping`):
 
@@ -479,3 +498,144 @@ Records how the boundary policy's state slots were reconciled onto this study's 
 | `straddling`          | Source buckets cover the target bucket only in part. Counts in both `fan_out` and `straddling` of `report.transit_bucket`.                                                                                                       | Weight = overlap hours / covered hours.                                                                           |
 | `filled_from_storage` | The target bucket's arrival stage ends after the boundary date, the source has no bucket for the receiving hydro and the source policy holds the receiving hydro's storage slot; without that slot the target is `default_zero`. | One source, the slot with `family` `"storage"`, `entity_id` the receiving hydro and `subindex` `0`, weight `1.0`. |
 | `default_zero`        | The target bucket's arrival stage ends at or before the boundary date, no source bucket overlaps it, or the source policy has no bucket for the receiving hydro and no storage slot for it.                                      | `sources` is empty; the coefficient is `0.0`.                                                                     |
+
+**PAR-order difference fields** (each element of `report.par_order_differences`):
+
+| Name                | Type    | Nullable | Units | Description                                             |
+| ------------------- | ------- | -------- | ----- | ------------------------------------------------------- |
+| `hydro_id`          | integer | No       | —     | Hydro whose PAR order differs.                          |
+| `season`            | integer | No       | —     | The season's 0-based position in the cycle, not its id. |
+| `source_order`      | integer | No       | —     | PAR order the boundary source was fitted at.            |
+| `destination_order` | integer | No       | —     | PAR order the study declares.                           |
+
+---
+
+## `training/forward_passes/metadata.json`
+
+Written only when [`exports.forward_passes`](/en/running/configuration/#exportsforward_passes)
+is set: before the first training iteration and again after each exported
+iteration completes, through the same `.json.tmp`-and-rename write as
+`training/metadata.json`. It holds no clock time, host name or rank. The files it
+describes are on the [training output page](/en/reference/output/training/#trainingforward_passes).
+
+| Name                   | Type    | Nullable | Units | Description                                                                                          |
+| ---------------------- | ------- | -------- | ----- | ---------------------------------------------------------------------------------------------------- |
+| `iterations.method`    | string  | No       | —     | `"listed"` or `"rolling"`.                                                                           |
+| `iterations.values`    | array   | Yes      | —     | Ascending iteration numbers the export selects. Present when `method` is `"listed"`.                 |
+| `iterations.count`     | integer | Yes      | —     | Number of newest completed iterations kept. Present when `method` is `"rolling"`.                    |
+| `committed_iterations` | array   | No       | —     | Ascending 1-based iteration numbers whose files are complete on disk.                                |
+
+A `listed` record:
+
+```json
+{
+  "iterations": {
+    "method": "listed",
+    "values": [10, 20, 30]
+  },
+  "committed_iterations": [10, 20]
+}
+```
+
+A `rolling` record:
+
+```json
+{
+  "iterations": {
+    "method": "rolling",
+    "count": 2
+  },
+  "committed_iterations": [41, 42]
+}
+```
+
+A run without the key does not remove the file, so compare
+`committed_iterations` with `training/convergence.parquet` before trusting it in
+a reused output directory.
+
+---
+
+## `simulation/statistics/metadata.json`
+
+Written after the statistics tables and before `simulation/statistics/_SUCCESS`, through the same `.json.tmp`-and-rename write as `simulation/metadata.json`. It holds no clock time, host name or rank, so two statistics runs of one novomodelo version over the same simulation give the same bytes. `source_completed_at` copies `completed_at` of [`simulation/metadata.json`](#simulationmetadatajson). The files it describes are on the [simulation output page](/en/reference/output/simulation/#simulationstatistics).
+
+| Name | Type | Nullable | Units | Description |
+| --- | --- | --- | --- | --- |
+| `format_version` | integer | No | — | Version of the whole statistics tree: the leading columns of every table, the statistic set and order, the row-group layout and this record. An added optional field keeps it. A removed or retyped field, or a change of leading column, statistic set, order or row-group layout, raises it. The current value is `1`. |
+| `software` | string | No | — | Name of the software that wrote the file, `"novomodelo"`. |
+| `software_version` | string | No | — | Version of that software, for example `"0.24.1"`. |
+| `source_completed_at` | string | No | — | `completed_at` of the source phase, copied from [`simulation/metadata.json`](#simulationmetadatajson), never the clock time of the statistics step. |
+| `statistics` | array | No | — | The statistics of every table, in file order. |
+| `statistics[].label` | string | No | — | Value of the `statistic` column: `mean`, `std`, `min`, `p5` to `p95`, `median`, `max` or `count`. |
+| `statistics[].level` | number | Yes | — | Quantile level, the value of the `quantile` column. Null for `mean`, `std` and `count`. |
+| `excluded_families` | array | No | — | The raw families without statistics. |
+| `excluded_families[].name` | string | No | — | Subpath of the raw family below `simulation/`, such as `cut_weights`. |
+| `excluded_families[].reason` | string | No | — | `boolean_family`, `seed_family`, `state_family`, `path_family` or `solve_dependent_family`. |
+| `runs` | array | No | — | One entry per statistics run. The simulation record has one entry. |
+| `runs[].iteration` | integer | No | — | Training iteration of the run. Present only in the forward-pass record. |
+| `runs[].regime` | string | No | — | `"uniform"` or `"census"`. |
+| `runs[].std_estimator` | string | No | — | `"bessel_sample"` under `uniform`, `"population"` under `census`. |
+| `runs[].quantile_estimator` | string | No | — | `"type7_linear"` under `uniform`, `"weighted_inverted_cdf"` under `census`. |
+| `runs[].weight_column` | string | No | — | Column of `scenario_summary.parquet` that holds the weights, always `"probability"`. |
+| `runs[].scenarios_used` | array | No | — | Ids of the scenarios the statistics cover. |
+| `runs[].absent_families` | array | No | — | Raw families that no scenario wrote, so they have no table. |
+| `runs[].tables` | array | No | — | One entry per statistics file written. |
+| `runs[].tables[].path` | string | No | — | Path relative to the output directory, with `/` separators on every platform. |
+| `runs[].tables[].family` | string | No | — | Raw family the table summarizes. |
+| `runs[].tables[].keys` | array | No | — | Key columns the table is sorted by. |
+| `runs[].tables[].excluded_columns` | array | No | — | Columns of the raw file without statistics. |
+| `runs[].tables[].excluded_columns[].name` | string | No | — | Name of the skipped column. |
+| `runs[].tables[].excluded_columns[].reason` | string | No | — | `code_column`, `boolean_column` or `weight_column`. |
+| `runs[].tables[].rows` | integer | No | — | Rows in the file, with the rows of every statistic counted. |
+
+An abbreviated record, with the `statistics` and `excluded_families` arrays cut to a few entries:
+
+```json
+{
+  "format_version": 1,
+  "software": "novomodelo",
+  "software_version": "0.24.1",
+  "source_completed_at": "<timestamp>",
+  "statistics": [
+    { "label": "mean", "level": null },
+    { "label": "std", "level": null },
+    { "label": "min", "level": 0.0 },
+    { "label": "p5", "level": 0.05 },
+    { "label": "median", "level": 0.5 },
+    { "label": "max", "level": 1.0 },
+    { "label": "count", "level": null }
+  ],
+  "excluded_families": [
+    { "name": "generic_activation", "reason": "boolean_family" },
+    { "name": "cut_weights", "reason": "solve_dependent_family" }
+  ],
+  "runs": [
+    {
+      "regime": "uniform",
+      "std_estimator": "bessel_sample",
+      "quantile_estimator": "type7_linear",
+      "weight_column": "probability",
+      "scenarios_used": [0, 1],
+      "absent_families": ["contracts"],
+      "tables": [
+        {
+          "path": "simulation/statistics/hydros.parquet",
+          "family": "hydros",
+          "keys": ["stage_id", "block_id", "hydro_id"],
+          "excluded_columns": [
+            { "name": "storage_binding_code", "reason": "code_column" },
+            { "name": "operative_state_code", "reason": "code_column" }
+          ],
+          "rows": 48
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## `training/forward_passes/statistics/metadata.json`
+
+The record has the same fields as [`simulation/statistics/metadata.json`](#simulationstatisticsmetadatajson), with one `runs` entry per iteration committed in `training/forward_passes/metadata.json`. Each entry carries `iteration`. `source_completed_at` copies `completed_at` of [`training/metadata.json`](#trainingmetadatajson). The files it describes are on the [training output page](/en/reference/output/training/#trainingforward_passes).

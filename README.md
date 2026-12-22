@@ -17,11 +17,11 @@ uv tool install --compile-bytecode novomodelo-mcp
 ```
 
 O pacote traz a biblioteca `novomodelo-python` e as docs da mesma versão, e o
-`novomodelo-bridge` dessa versão ou de um patch só dele. O executável `novomodelo` é
-instalado à parte, na mesma versão: peça ao agente "instale o executável do novomodelo"
-(tool `install_novomodelo`, que usa o instalador oficial da release e confere o SHA-256), ou
-use o instalador da [release](https://github.com/ons-ccee-epe/novomodelo/releases) da
-versão do MCP.
+`novomodelo-bridge` que fixa essa biblioteca, com o patch do próprio bridge. O executável
+`novomodelo` é instalado à parte, na mesma versão: peça ao agente "instale o executável do
+novomodelo" (tool `install_novomodelo`, que usa o instalador oficial da release e confere
+o SHA-256), ou use o instalador da
+[release](https://github.com/ons-ccee-epe/novomodelo/releases) da versão do MCP.
 
 Requisitos: Python 3.12 ou mais novo e [`uv`](https://docs.astral.sh/uv/). Os requisitos do
 executável por sistema estão na página de instalação das
@@ -100,7 +100,7 @@ da organização.
 | Tipo | Tools |
 |---|---|
 | Só leitura | `server_info`, `solver_version`, `schema_list`, `schema_get`, `docs_list`, `docs_read`, `docs_search`, `deck_list`, `deck_read_json`, `deck_read_parquet`, `deck_describe_parquet`, `deck_sql`, `case_validate`, `case_summary`, `bridge_check_newave`, `bridge_check_decomp`, `results_status`, `results_convergence`, `results_list_entities`, `results_query`, `results_stochastic`, `results_policy`, `run_plan`, `run_status`, `run_logs` |
-| Escreve arquivos novos | `case_init`, `schema_export`, `bridge_convert_newave`, `bridge_convert_decomp`, `bridge_compare_newave`, `bridge_compare_decomp`, `bridge_compare_novomodelo`, `bridge_dashboard`, `include_folders` |
+| Escreve arquivos novos | `case_init`, `schema_export`, `bridge_convert_newave`, `bridge_convert_decomp`, `bridge_compare_newave`, `bridge_compare_decomp`, `bridge_compare_novomodelo`, `bridge_export_dessem`, `bridge_dashboard`, `include_folders` |
 | Altera ou interrompe | `deck_edit_json`, `deck_edit_parquet`, `run_apply`, `run_start`, `run_cancel`, `install_novomodelo` |
 
 A lista de liberação das tools de leitura (Claude Code e Kiro) é gravada pelo
@@ -119,9 +119,10 @@ O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_
 - `case_summary(case_dir)`: o caso como o novomodelo o lê (`novomodelo.io.load_case`): contagens por tipo (`counts`) e `{id, name}` de cada item (`items`), com teto
 
 **Pós-rodada**
-- `bridge_compare_newave(newave_dir, output_dir, tolerance, fmt, out_dir)` / `bridge_compare_decomp(decomp_dir, output_dir, ...)`: compara resultados. `output_dir` é a pasta de **saída** do `novomodelo run` do caso convertido, não a pasta do caso. O `compare` sai com código 0 mesmo com divergência: o veredito está no envelope
+- `bridge_compare_newave(newave_dir, output_dir, tolerance, fmt, out_dir)` / `bridge_compare_decomp(decomp_dir, output_dir, ...)`: compara resultados. `output_dir` é a pasta de **saída** do `novomodelo run` do caso convertido, não a pasta do caso. O `compare` sai com código 0 mesmo com divergência: o veredito está no envelope; uma recusa sai com 1 (`source-run-incomplete`) ou 2 (`case-deck-mismatch`) e `status: error`
 - `bridge_compare_novomodelo(baseline_output, candidate_output, baseline_label, candidate_label, tolerance, fmt, out_dir)`: compara duas rodadas do novomodelo, da mesma versão ou de versões diferentes (`novomodelo-bridge compare novomodelo`); as duas pastas são de **saída**. Sem `out_dir`, os artefatos ficam em `<candidate_output>/version_comparison_artifacts/`
-- `bridge_dashboard(case_dir)`: dashboard HTML a partir da pasta do **caso** (grava `<case_dir>/dashboard.html` e devolve o caminho)
+- `bridge_export_dessem(decomp_dir, case_dir, output_dir, force, include_terminal, audit_csv)`: exporta a política de um caso resolvido para o `mapcut` e o `cortdeco` do DESSEM (`novomodelo-bridge export dessem`); `decomp_dir` é o deck DECOMP de que o caso foi convertido. Sem `output_dir`, os arquivos ficam em `<case_dir>/dessem_fcf/`; `force` sobrescreve uma exportação anterior e exige `NOVOMODELO_MCP_ALLOW_FORCE=1`
+- `bridge_dashboard(case_dir, output)`: dashboard HTML a partir da pasta do **caso** (grava `<case_dir>/dashboard.html` e devolve o caminho); o parquet de indicadores de vazão, gravado ao lado do HTML, vem em `summary.inflow_indicators`
 
 **Resultados**
 
@@ -129,7 +130,7 @@ O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_
 
 - `results_status(output_dir)`: status, bounds, gap, iterações, custo e `software_version` (lê os `metadata.json`)
 - `results_convergence(output_dir, tail)`: trajetória de convergência (`convergence.parquet`)
-- `results_list_entities(output_dir)`: entidades de simulação disponíveis
+- `results_list_entities(output_dir)`: entidades de simulação disponíveis; os passos forward do `exports.forward_passes` (`training/forward_passes/`) ficam fora e se leem com o `deck_sql`
 - `results_query(output_dir, entity, columns, group_by, agg, scenario, limit)`: consulta agregada da simulação
 - `results_stochastic(output_dir, hydro_id, stage, openings_stage)`: coeficientes do PAR(p) e árvore de aberturas do run (exige `exports.stochastic: true` no config.json do run)
 - `results_policy(output_dir, stage, policy_subdir)`: resumo da política treinada (cortes e cortes ativos por estágio; com `stage`, os cortes daquele estágio sem os coeficientes)
@@ -150,7 +151,7 @@ O cliente prefixa cada tool com o nome do servidor (ex.: `mcp__novomodelo__case_
 **Solver**
 - `solver_version()`: versão, backend e build do `novomodelo` (texto do CLI parseado + `raw`)
 - `schema_export(output_dir)`: exporta os JSON Schemas (`novomodelo schema export`)
-- `install_novomodelo(confirm, install_dir)`: instala o executável oficial da versão esperada pelo instalador da release, com o SHA-256 conferido; sem `confirm=True`, só mostra o plano (URL, hash, destino, comando manual). Usa a rede. No Windows, o instalador oficial `.ps1` não confere o hash do pacote que ele baixa
+- `install_novomodelo(confirm, install_dir, modify_path)`: instala o executável oficial da versão esperada pelo instalador da release, com o SHA-256 conferido; sem `confirm=True`, só mostra o plano (URL, hash, destino, se altera o PATH, comando manual). Usa a rede. O `install_dir` só é aceito dentro da pasta de trabalho, da pasta de estado do MCP ou do `CARGO_HOME`. O perfil do shell e o PATH ficam como estão, a não ser com `modify_path=True`; a resposta traz em `path_hint` a linha para pôr a pasta no PATH. No Windows, o instalador oficial `.ps1` não confere o hash do pacote que ele baixa
 
 **Caso e execução**
 - `case_init(directory, template, list, force)`: cria um caso a partir de template embutido (`novomodelo init`; ex.: `1dtoy`)

@@ -261,6 +261,15 @@ The commands below use three placeholders. `<partition>` is the SLURM partition,
 batch script, and `<case-dir>` is the case directory on a shared filesystem, at
 the same path on every node because every rank reads it.
 
+The output directory (`--output`, by default `<case-dir>/output`) must also be on
+a shared filesystem, at the same path on every node, when the run simulates or
+exports forward passes (`exports.forward_passes`): those phases write on every
+rank. Under MPI `novomodelo run` checks this at startup, before any solve, and
+otherwise refuses on every rank with exit code `2` and `error: I/O error in
+<DIR>: rank 0 wrote a file under <DIR> that another rank cannot read: --output
+must name a directory every rank shares`. A training-only run without
+`exports.forward_passes`, and `novomodelo statistics`, write on rank 0 only.
+
 ### Hybrid MPI + threads
 
 Novomodelo uses MPI for inter-node communication and rayon threads for intra-node LP
@@ -352,7 +361,9 @@ pass the `--cpus-per-task` of the `#SBATCH` lines on to `srun`.
 `novomodelo_%j.out` receives the run report (the banner, the setup blocks, one
 progress line per iteration and per simulation update, and the summaries), and
 `novomodelo_%j.err` the warnings and errors. Only rank 0 prints warnings, and
-every rank prints its own errors.
+every rank prints its own errors. The other ranks wait for rank 0 to finish the
+[statistics step](/en/reference/output/#success-markers) after the phases, and every
+rank exits with the same code.
 
 Refer to the binary and the wrapper by an **absolute path**. `sbatch` runs the
 script in the directory you submitted from, so `./novomodelo-mpi` works only if you
@@ -439,11 +450,17 @@ slice after the first sets `policy.mode` to `"resume"` and raises
 slices ([Train in Slices](/en/running/policy-management/#train-in-slices) gives the
 rule sets and how to size a slice).
 
-The job's `--time` covers the case load, the load of the previous checkpoint, the
-slice's iterations and the checkpoint write, plus the simulation and its result
-export in a slice that enables simulation (`simulation.enabled` set to `true`; the
-default is off). The checkpoint is written before simulation starts, so a job
-killed during simulation keeps that slice's checkpoint.
+The job's `--time` covers the case load, the load of the previous checkpoint,
+the slice's iterations and the checkpoint write, plus the simulation and its
+result export in a slice that enables simulation (`simulation.enabled` set to
+`true`; the default is off), and the statistics step that follows them, whose
+time the `Statistics written to` lines of an earlier run give. The checkpoint is
+written before simulation starts, so a job killed during simulation or during
+the statistics step keeps that slice's checkpoint. A SIGTERM during the
+statistics step stops it at its next tile, the tree being written has no
+`_SUCCESS`, and every rank exits `5`. [`novomodelo
+statistics`](/en/reference/cli-reference/#novomodelo-statistics) rebuilds that
+tree.
 
 After editing `<case-dir>/config.json` as above, submit each slice
 on the same `<case-dir>`. The batch script passes no `--output`, so every slice uses `<case-dir>/output` on the shared
@@ -508,9 +525,16 @@ The moving parts:
   on the shared FSx filesystem. Novomodelo's per-solve hot path holds its working set
   in memory (its allocation discipline is documented in the
   [`novomodelo-sddp` README](https://github.com/ons-ccee-epe/novomodelo/blob/main/crates/novomodelo-sddp/README.md)); it
-  touches the shared filesystem heavily only at **checkpointing** and **result
-  export**, so FSx throughput is sized for those phases rather than the solve
-  loop.
+  touches the shared filesystem heavily at **checkpointing**, at **result
+  export**, in the statistics step, which reads every raw file of the
+  simulation, and, with
+  [`exports.forward_passes`](/en/running/configuration/#exportsforward_passes),
+  during training: every rank writes the files of its forward passes for each
+  exported iteration, and under `last` with a stopping rule other than
+  `iteration_limit` every iteration is written and the iteration that leaves
+  the window is deleted. A filesystem that falls behind these writes slows the
+  forward pass, so FSx throughput and metadata capacity are sized for those
+  phases rather than the solve loop.
 
 Submission is the same `sbatch <shared-path>/run-novomodelo.sh <case-dir>` shown above:
 the head node queues the job, ParallelCluster powers up the compute nodes in the
