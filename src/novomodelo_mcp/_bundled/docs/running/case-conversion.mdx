@@ -27,14 +27,15 @@ and is needed only to run `novomodelo validate` and `novomodelo run` on the conv
 case.
 
 `novomodelo-python` is a **required** runtime dependency, not an optional extra —
-it provides the Python bindings that `convert --validate`, `dashboard`,
+it provides the Python bindings that `convert --validate`,
 `convert decomp`'s boundary-FCF import and `export dessem` need, so installing
-novomodelo-bridge pulls it in automatically. (`compare` does not use the bindings: it
-reads Novomodelo's output parquet files directly.)
+novomodelo-bridge pulls it in automatically. (`compare` and `dashboard` do not use
+the bindings: they read Novomodelo's output parquet files directly.)
 
-A novomodelo-bridge release `X.Y.Z` targets novomodelo `X.Y.Z`: the converted case
-follows that release's input contract. The bridge records its minimum novomodelo
-version (`0.23.0`) in the conversion manifest and uses it to decide whether the
+A novomodelo-bridge release pairs with one novomodelo release, the one whose
+`novomodelo-python` it pins: novomodelo-bridge 0.24.0 pairs with novomodelo 0.24.1, and the
+converted case follows that release's input contract. The bridge records its minimum
+novomodelo version (`0.24.1`) in the conversion manifest and uses it to decide whether the
 installed `novomodelo-python` can run `convert --validate`.
 The [Dependencies](#dependencies) section lists the pin that tracks that
 minimum. If the
@@ -84,8 +85,8 @@ novomodelo-bridge convert newave /path/to/source/case /path/to/output/case
 | `--json`                  | Emit a single machine-readable JSON verdict to stdout and suppress the human-readable (Rich) output.                   |
 | `--dry-run`               | Run the full conversion in memory and report what would be written, without creating or modifying the destination.     |
 | `--json-float-digits N`   | Write every float in the case's JSON files with `N` significant digits, `1` to `17`. Default: `15`; `17` keeps full precision. Parquet files are unaffected. Below `10` digits novomodelo can reject the case, since it cross-checks JSON values against Parquet tables and unit-group sums to a `1e-9` relative tolerance. |
-| `--study-months N`        | Keep only the first `N` study months, from `12` up to the deck's study months in `dger.dat`. Below the deck's study months, the post-study follows month `N` and takes its values from the last study year, not from the deck's `POS` records, and plants that enter from month `N` on stay in the case without operating. An `N` above the deck's study months stops the conversion (`study-months-out-of-range`). Results differ from the NEWAVE run of the deck unless `N` equals its study months. |
-| `--post-study-months Q`   | Use `Q` post-study months in place of the deck's 12 × `num_anos_pos_estudo`. Plants that enter in the months cut stay in the case without operating, and added months repeat the post-study values month by month. Results differ from the NEWAVE run of the deck unless `Q` equals 12 × `num_anos_pos_estudo`. |
+| `--study-months N`        | Keep only the first `N` study months, from `12` up to the deck's study months in `dger.dat`. Below the deck's study months, the post-study follows month `N` and takes its values from the last study year (the thermal minimum and maximum generation as [Study Settings](#study-settings) describes), not from the deck's `POS` records, and plants that enter from month `N` on stay in the case without operating. A plant whose `exph.dat` filling starts from month `N` on starts at its `exph.dat` dead volume (empty at 0 %), with its minimum storage lowered to that start, and is listed in a note. An `N` above the deck's study months stops the conversion (`study-months-out-of-range`). Results differ from the NEWAVE run of the deck unless `N` equals its study months. |
+| `--post-study-months Q`   | Use `Q` post-study months in place of the deck's 12 × `num_anos_pos_estudo`. Plants that enter in the months cut stay in the case without operating, and added months repeat the post-study values month by month. A plant whose `exph.dat` filling starts in the months cut starts at its `exph.dat` dead volume (empty at 0 %), with its minimum storage lowered to that start, and is listed in a note. Results differ from the NEWAVE run of the deck unless `Q` equals 12 × `num_anos_pos_estudo`. |
 | `-v, --verbose INTEGER`   | Print warnings and notes in full and raise the console log level (`-v` INFO, `-vv` DEBUG). Default: `0`.                |
 | `--log-file PATH`         | Write the full DEBUG log to `PATH` (the console verbosity is unaffected). Missing parent directories are created; a path that cannot be opened is reported as a `--log-file` option error and the command exits `2`. |
 | `--no-color`              | Disable coloured output (also honoured via the `NO_COLOR` env var).                                                     |
@@ -105,6 +106,10 @@ novomodelo-bridge convert newave /path/to/source/case /path/to/output/case
 A conversion that fails with exit `1` still reports the warnings found before
 the failure, in the console notes and in the `--json` diagnostics.
 
+A NaN or an infinity in a value bound for a JSON file of the case stops the
+conversion with exit `1`, under `--dry-run` too, with an error that names the
+file and the field.
+
 `convert decomp` uses the same `0`/`1`/`2` exit-code set. On every novomodelo-bridge
 command, a usage error (an unknown option, a missing argument, or an invalid
 option value such as an unwritable `--log-file` path) also exits `2`, with a
@@ -123,7 +128,7 @@ found before the failure next to the error, in the conversion notes and in
 the `--json` `diagnostics`.
 
 For the complete flag reference for every command, see the
-[novomodelo-bridge CLI reference](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.23.0/docs/cli.md).
+[novomodelo-bridge CLI reference](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.24.0/docs/cli.md).
 
 ### Converting a DECOMP Deck
 
@@ -135,9 +140,36 @@ By default, when the deck declares its `cortes`/`cortesh` cut files (its FC
 records), `convert decomp` imports the deck's boundary FCF as a
 terminal-stage novomodelo policy checkpoint via an in-process, one-iteration
 novomodelo pass. This import is slow and requires `novomodelo-python`. It is always
-skipped under `--dry-run`, and is skipped — with an informational note, not
-an error — when the deck declares no cut files. Pass **`--no-fcf`** to skip
-the boundary-FCF import for a quicker conversion with no terminal FCF.
+skipped under `--dry-run`, and a deck without both cut files converts with no
+terminal FCF: with an informational note when it has no FC record, and with the
+warning `boundary-fcf-cut-files-missing`, which `check decomp` gives too, when
+its FC records name files that are not there. Pass **`--no-fcf`** to skip the
+boundary-FCF import for a quicker conversion with no terminal FCF.
+
+The import reads the layout of the cuts from `cortesh.dat` and the boundary
+stage's cuts from that stage's cut file (`cortes-*`, as `cortes-010.dat`): the
+file the deck's `FC NEWCUT` record names or, without the record, the deck's
+`cortes-*` file. It reads every cut of the boundary stage, however long that
+stage's chain of cuts. The conversion supports only these per-stage cut files: a
+consolidated `cortes.dat`, which holds the cuts of every stage in one file, is
+not supported, and `convert decomp` stops on one with exit `1`.
+
+The import reads the cut files before its one-iteration pass, and a cut file it
+cannot read stops `convert decomp` with exit `1` and an error that names the
+file and the field. A cut file whose size is not a whole number of the records
+`cortesh.dat` declares, as a file cut short inside a record is
+(`tamanho_registro_individualizado`), and a chain of cuts that points outside
+the file's records or runs back on itself (`cut record pointer`) stop it with
+the error `source-field-parse`. So do a `cortesh.dat` that gives one
+`codigo_usina` to two plants (`codigo_usina`) and one that declares records too
+short for its plants, submarkets, load blocks and GNL lags
+(`tamanho_registro_individualizado`). A `cortesh.dat` that cannot be read as a
+NEWAVE cut header stops `convert decomp` with `source-field-parse` and an error
+that names the file, `--no-fcf` included when the conversion reads that file for
+the deck's GNL plants or for CVaR parameters, and `check decomp` fails with the
+same error. A `cortesh.dat` whose PAR(p) order
+(`ordem_maxima_parp`) is not 12 stops it with the error `source-unsupported`:
+the conversion converts boundary cuts with 12 inflow lags per plant only.
 
 :::caution
 An imported boundary loads only under a novomodelo whose version equals that of the
@@ -148,8 +180,11 @@ version that wrote it, and a boundary of another checkpoint `format_version` is
 refused at read by the format check.
 To run the case under another novomodelo release, install the novomodelo-bridge release
 paired with that novomodelo release, which pins its `novomodelo-python`, and convert the
-deck again. The novomodelo-bridge DECOMP guide covers
-[running a case with an imported boundary](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.23.0/docs/decomp.md#running-a-case-with-an-imported-boundary).
+deck again. Each novomodelo-bridge release pins the `novomodelo-python` of its own
+novomodelo release, so novomodelo 0.24.1 refuses a boundary another bridge release
+converted: convert the deck again with novomodelo-bridge 0.24.0. The novomodelo-bridge
+DECOMP guide covers
+[running a case with an imported boundary](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.24.0/docs/decomp.md#running-a-case-with-an-imported-boundary).
 :::
 
 ### What Gets Converted
@@ -167,14 +202,32 @@ complete Novomodelo case directory, organised by output sub-directory:
 - **Top level** -- study configuration, stage definitions, penalties, boundary
   conditions, and the conversion manifest.
 
+Each non-controllable source has a factor per load block in
+`scenarios/non_controllable_factors.json`: the block value of `patamar.dat` on
+the NEWAVE track, and the block's generation over the stage mean on the DECOMP
+track. A block in which the deck gives the source no generation, such as solar
+in the light block, has a factor of `0.0`, which zeroes the source's available
+generation in that block
+([`scenarios/non_controllable_factors.json`](/en/reference/case-format/scenarios/#scenariosnon_controllable_factorsjson)).
+
+Both tracks write each reservoir's area in `system/hydro_geometry.parquet` from
+the `hidr.dat` level-to-area polynomial. Novomodelo refuses a geometry whose
+area falls as the volume rises, so where the polynomial gives a smaller area at
+a larger volume the conversion holds the area at the largest value it reaches
+below that volume and warns, naming each plant, the volumes raised and the largest area
+change (`hydro-geometry-area-flattened`). The evaporation of those plants at
+those volumes is computed on a larger area than in the source model. On the
+DECOMP track this covers the part of the curve that an `AC` level or `AC` point
+extends past the `hidr.dat` range.
+
 For the authoritative, field-level source-to-Novomodelo lineage -- which deck
 file, record, and column feeds which output field, and what transformation
 is applied -- see the bridge's own generated data maps. They are produced by
 `scripts/gen-lineage-docs.py`, verified by tests against a real conversion,
 marked "Do not edit by hand," and written in Portuguese:
-[`newave-data-map.md`](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.23.0/docs/newave-data-map.md)
+[`newave-data-map.md`](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.24.0/docs/newave-data-map.md)
 and
-[`decomp-data-map.md`](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.23.0/docs/decomp-data-map.md).
+[`decomp-data-map.md`](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.24.0/docs/decomp-data-map.md).
 
 ### Output Directory Structure
 
@@ -232,6 +285,13 @@ Novomodelo estimates the inflow model of a NEWAVE case from
 `scenarios/inflow_history.parquet`, over the years of
 [`estimation.history_years`](/en/running/configuration/#estimation), which
 `convert newave` reads from `confhd.dat`.
+
+`convert newave` writes the `hydros[].recent_inflows` of
+[`boundary_conditions.json`](/en/reference/case-format/boundary-conditions/#boundary_conditionsjson)
+from `vazpast.dat`: each plant's incremental inflow in each of the 12 months
+before the study start. A month whose `vazpast.dat` inflow is blank or cannot be
+read, at a gauge whose inflow a converted plant uses, stops `convert newave` with
+`source-field-parse` and an error that names each such gauge and its months.
 
 A case written by `convert decomp` does not write `scenarios/inflow_history.parquet`,
 `constraints/penalty_overrides_bus.parquet` or
@@ -292,9 +352,23 @@ natural inflow energy sit below the inflow the water balance uses.
 row bounds from Novomodelo's `generic_constraints/terms.parquet` and
 `generic_constraints/rows.parquet` outputs, as Novomodelo resolved them.
 
-`compare newave`, `compare decomp` and `dashboard` read only the outputs of the
-novomodelo release the installed novomodelo-bridge is paired with. Outputs an older
-release wrote do not load: run the case again under the paired release.
+`compare newave`, `compare decomp`, `compare novomodelo` and `dashboard` read
+outputs of novomodelo 0.18 up to the release the installed novomodelo-bridge is
+paired with. No version is checked: each command reads the files and columns an
+output holds, and a result that an older output does not hold is left out with
+a diagnostic while the command goes on. A run of novomodelo 0.22 or older writes
+no `generic_constraints/rows.parquet` and `terms.parquet`, so its generic
+constraints have no terms or bounds, and `compare novomodelo` leaves out its
+generic-constraints section, which it lists under Results unavailable when the
+other output holds the files. Each value is read from
+the stage row of
+[`simulation/hydros/`](/en/reference/output/simulation/#simulationhydros) (the
+row with a null `block_id`) when that row holds it, and from the block rows
+otherwise, so a run whose files have stage rows and one whose files have none
+read alike. In a chronological stage the storage of a plant is the one at the
+end of the stage, and its water value is the mean over the stage's blocks,
+weighted by their hours. An output is refused only when it does not match the
+case (`case-deck-mismatch`) or when a file the command needs cannot be read.
 `compare novomodelo` compares two runs that may come from different novomodelo
 releases (see [Comparing two Novomodelo runs](#comparing-two-novomodelo-runs)).
 
@@ -333,20 +407,38 @@ tolerance or not, but a divergence never fails the run. On both the `newave` and
 | Exit code | Meaning                                                                  |
 | --------- | ------------------------------------------------------------------------ |
 | `0`       | The comparison ran (whether or not any divergence was found).            |
-| `1`       | The source case or deck is not found or is refused: its directory is missing or holds no NEWAVE case or DECOMP deck, or the bridge refuses it (`source-unsupported`, `source-field-parse` or `source-file-missing`). |
-| `2`       | An invalid `--format` token; a Novomodelo output file the comparison needs that cannot be read (missing or malformed data); or, on `compare decomp`, a case converted from another deck (`case-deck-mismatch`). |
+| `1`       | The source case or deck is not found, is refused, or holds no results of its run: its directory is missing or holds no NEWAVE case or DECOMP deck, the bridge refuses it (`source-unsupported`, `source-field-parse` or `source-file-missing`), or it holds no `MEDIAS-*.CSV` table (NEWAVE) or no `dec_oper_*.csv` table (DECOMP) (`source-run-incomplete`). |
+| `2`       | An invalid `--format` token; a Novomodelo output file the comparison needs that cannot be read (missing or malformed data); or a case that does not match the source case or deck, or a run output that does not match the case (`case-deck-mismatch`). |
+
+`compare newave` and `compare decomp` pair the hydros, thermals and subsystems
+of the source case or deck with the entities of the same name in the converted
+case, ignoring letter case and the blanks around a name. They stop with
+`case-deck-mismatch` when the hydro names differ, when the converted case lacks
+a thermal or a subsystem of the source, when either side gives one name to two
+hydros, two thermals or two subsystems, and when the run output holds a hydro id
+the converted case lacks, as an output written before the case was converted
+again can. Compare a case with the source it was converted from, and run novomodelo
+again after each conversion.
 
 A result file the report can go without, on either side, does not stop
 `compare` when it is missing or cannot be read: the report leaves out what the
 file feeds and says so in a note or a warning. On `compare decomp` these are
 the DECOMP result files, such as `relato.rvN` or a `dec_oper_*.csv` written by
-a DECOMP release older than every layout the bridge reads.
+a DECOMP release older than every layout the bridge reads. The run's result
+tables are not optional: a NEWAVE directory with no `MEDIAS-*.CSV`, which
+nwlistop writes from a finished NEWAVE run, or a DECOMP directory with no
+`dec_oper_*.csv`, which DECOMP writes once its run finishes, stops `compare`
+before it reads the deck's reports, with exit `1` and the error
+`source-run-incomplete`. On `compare decomp` the message quotes the first
+`ERRO` line of `relato.rvN`, which names what stopped the run.
 
 A NEWAVE case whose `dger.dat` requests training without a final simulation
 (`tipo_execucao` 1 with `tipo_simulacao_final` 0) converts with
 `simulation.enabled` set to `false`. `novomodelo run` then writes no simulation
-output, so `compare newave` finds no Novomodelo simulation output to read and exits `2`, naming
-the missing `simulation/hydro_bus_generation/` directory.
+output. `compare newave` exits `1` (`source-run-incomplete`) when the NEWAVE
+directory holds no `MEDIAS-*.CSV` table; otherwise it finds no Novomodelo
+simulation output to read and exits `2`, naming the missing
+`simulation/hydro_bus_generation/` directory.
 
 ### Comparing two Novomodelo runs
 
@@ -368,8 +460,9 @@ the runs in the report. It writes its files to
 another directory. It is informational: a difference between the runs never
 changes the exit code. It exits `1` when an output directory is not found or
 lacks its hydro or bus list, and `2` when a directory is not a Novomodelo
-output or one of its files cannot be read. The
-[comparison guide](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.23.0/docs/compare-novomodelo.md)
+output, one of its files cannot be read, or it holds a hydro id its case lacks
+(`case-deck-mismatch`). The
+[comparison guide](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.24.0/docs/compare-novomodelo.md)
 covers the alignment, the verdict and the files written.
 
 ---
@@ -444,6 +537,16 @@ every tab in those files, naming each file and its lines (DECOMP comment
 lines, whose first non-blank character is `&`, are skipped), and a `check`
 that finds one reports ready with warnings.
 
+`check newave` and `check decomp`, like `convert`, warn about each plant with
+a diversion channel and a positive minimum outflow
+(`hydro-canal-plant-outflow-floor`). The floor binds the plant's river
+outflow, its turbined plus spilled flow, and not the flow sent down the
+channel, so the converted case releases at least the floor to the river
+whatever the plant diverts. A deck with such a plant reports ready with
+warnings. `check decomp` also gives the verdict `convert decomp` gives on the
+dead-volume filling. Both commands refuse a deck whose entity codes the
+conversion refuses ([Entity IDs and Start Dates](#entity-ids-and-start-dates)).
+
 `check` shares `convert`'s `--json`, `-v/--verbose`, `--log-file`,
 `--no-color`, and `--quiet` flags. `check newave` also takes `--study-months`
 and `--post-study-months`, and gives the verdict `convert newave` gives on that
@@ -473,13 +576,277 @@ novomodelo-bridge dashboard /path/to/novomodelo/case
 | `--json`             | Emit a single machine-readable JSON verdict to stdout.                  |
 
 `dashboard` also shares `convert`'s `-v/--verbose`, `--log-file`,
-`--no-color`, and `--quiet` flags. Exit codes: `0` written, `1` error.
+`--no-color`, and `--quiet` flags. Exit codes: `0` written, `1` error. A run
+output that holds a hydro id the case lacks, as one written before the case was
+converted again can, is an error (`case-deck-mismatch`): run novomodelo on the case
+again.
 
 `dashboard` also builds for a case run with training or simulation disabled,
 and leaves out the tabs and sections of the phase that did not run. Its
 Constraints tab, like those of `compare`, shows each generic constraint as Novomodelo
 resolved it, read from the run's `generic_constraints/rows.parquet` and
 `terms.parquet` ([Simulation Output](/en/reference/output/simulation/#generic_constraintsrowsparquet)).
+The Constraints tab plots each constraint's violation P50 and P90 over the
+scenarios on a second axis and shades each stage by the share of scenarios
+that violate it. The plant charts of the Plant Explorer and of the `compare`
+reports draw the bounds the run's LP applied, from
+[`training/dictionaries/bounds.parquet`](/en/reference/output/training/#boundsparquet);
+the spillage and diversion bounds, and every bound of a run without that file,
+come from the case files. The Plant Explorer also plots each plant's total
+inflow, its realized withdrawal, its diverted and pumped flows, and its
+evaporation, minimum turbined-flow and minimum-outflow violations. The total
+inflow of a run of novomodelo 0.24.0 or later is the `total_inflow_m3s` the run
+writes, and for a run of an older release the dashboard derives it from the
+run's flows. Each of these series but a derived total inflow is, at each stage
+and scenario, the value of the plant's stage row when that row holds one, and
+otherwise the block-hours mean over the blocks that hold a value. Its
+percentiles span the scenarios that hold one: a stage with
+no value in any scenario is a gap in the chart, not a zero, and a series with no
+value at any stage is left out of the plant's charts. The Energy Balance tab sums all
+of these but the total inflow for the SIN and for each submarket. On a case
+without non-controllable sources, thermals or hydros, the Overview and Energy
+Balance tabs chart the generation of the sources the case has.
+
+#### Inflow indicators
+
+`dashboard` also writes the inflow statistics behind the Stochastic Model tab to
+`<stem>_inflow_indicators.parquet`, in the directory of `<stem>.html`. The
+default `<case_dir>/dashboard.html` gives
+`<case_dir>/dashboard_inflow_indicators.parquet`. The command writes the file
+before the page and replaces an existing one, so a failure to write it leaves
+the page of an earlier run as it was. Every successful run writes the file, and
+a case whose stages declare no season gives a file with no rows. With `--json`,
+`summary.inflow_indicators` holds the file's path beside `summary.output`.
+
+The inflow sections of the tab read the same table and compute no statistic of
+their own. They draw the sides next to each other and show the reason of a
+blank statistic. A run that wrote no `output/stochastic/` still gets the tab:
+the history and simulation sides are drawn, and the statistics of the fitted
+model are blank with `no_stochastic_export`. The Spatial Correlation section
+draws a map of the history and
+one of the simulation, and one of the fitted model except under
+three-parameter lognormal residuals, where the model gives no correlation. In
+the explorer of the tab, a line above the table of the selected entity gives
+the occurrence from which its simulated series is compared, or says that the
+series is left blank. The scenario scheme, residual distribution, burn-in and
+highest autocorrelation lag the statistics were computed under are in the
+file's header, below.
+
+**File and header.** The file is one Parquet table with one row per statistic.
+The settings the table was computed under are a JSON object in the file's
+Parquet metadata, under the key `novomodelo_bridge.inflow_indicators`:
+
+| Header key | Content |
+| --- | --- |
+| `schema_version` | The version of the file's schema, not the `schema_version` of the `--json` verdict. |
+| `bridge_version`, `novomodelo_version` | The novomodelo-bridge version that wrote the file and the novomodelo version that wrote the run; `null` when the run does not record it. |
+| `cycle_type`, `max_lag` | The season cycle of `stages.json` and the highest autocorrelation lag in the file. |
+| `residual_distribution`, `scenario_scheme`, `scenario_selection` | The `config.json` settings that decide what the simulated inflows mean: `modeling.inflow_residual.distribution`, the inflow scheme of the simulation and `simulation.selection.method`. `null` when `config.json` is empty or holds a value outside its vocabulary. |
+| `comparison_valid` | `true` when the simulated inflows are drawn from the fitted model (`in_sample` and `out_of_sample`), `false` under `external` and `historical`. |
+| `weighting` | `uniform` when the scenarios weigh the same, `probability` when each weighs its probability; `null` when the stages declare no season. |
+| `history_years`, `history_window` | The number of years of the historical sample and its first and last year; `null` without a historical side. |
+| `horizon_occurrences` | The number of season occurrences of the simulation; `null` when the stages declare no season. |
+| `burn_in_*` | The burn-in of the simulated side, the rule that gave it and its scope, its tolerances and the summary of the burn-ins of the series, described under Burn-in below. |
+| `skewness_estimator`, `moment_divisor` | The estimator and divisor every sample statistic uses: `g1` and `N`. |
+| `dry_spell_*` | `dry_spell_threshold` names the threshold, `historical_season_mean`, and `dry_spell_threshold_factor` the multiple of it that a dry spell stays below. `dry_spell_window_occurrences` and `dry_spell_window_step_occurrences` are the length and the step of the historical windows, `null` when the record is one window. `dry_spell_window_occurrences` is also `null` under a per-series rule, where each series has its own window. |
+
+`schema_version` changes when a column is renamed, dropped or retyped, when the
+unit or the meaning of an existing value changes, and when the row key changes.
+A new value in a vocabulary (`indicator`, `side`, `entity_type`, `origin`,
+`unit` or `null_reason`) or a new nullable column leaves it as it is. A reader
+checks `schema_version` and accepts a vocabulary value it does not know.
+
+**Rows.** A row is keyed by `indicator`, the entity (`entity_type` and
+`entity_id`), the peer entity of a correlation (`peer_entity_id`), the season
+(`season_id`), the `lag`, the `side`, the `origin` and the `unit`. The table is
+complete: when any side holds a statistic, every side has its row, so a side
+without a value shows its reason and no row is missing.
+
+| Column | Content |
+| --- | --- |
+| `indicator` | The statistic, from the indicator table below. |
+| `side` | `historical`, `synthetic` or `model`. |
+| `origin` | The input the side reads: `inflow_history`, `simulation` or `model_fit`, in that order. |
+| `entity_type` | `hydro`, `bus` or `system`. |
+| `entity_id`, `entity_name` | The plant or bus id and its name. The SIN has a null id and the name `system`. |
+| `peer_entity_id`, `peer_entity_name` | The second entity of a correlation, null otherwise. |
+| `season_id`, `season_label` | The season of the cycle; null for a statistic taken over every season. |
+| `lag` | The autocorrelation lag in seasons, null otherwise. |
+| `value` | The statistic. Null if and only if `null_reason` is set: a statistic that cannot be computed is null with its reason, never zero. |
+| `sample_size` | The number of observations behind the value, spells for a dry-spell statistic; null on the `model` side. |
+| `unit` | The unit of the statistic. |
+| `null_reason` | Why `value` is null, from the null reasons below; null otherwise. |
+| `burn_in_occurrences` | On a `synthetic` row, the burn-in the row leaves out, in season occurrences. Under a per-series rule it is that of the row's series, the larger of the two burn-ins for a correlation, and null when either series has none and for a plant the simulation lacks; under a global rule it is the one value on every `synthetic` row, and null when the simulation is not read. Null on `historical` and `model` rows. A series left blank keeps its burn-in, while its `value` and `sample_size` are null. |
+
+**Sides.** Each side computes every statistic from its own input:
+
+| Side | Input |
+| --- | --- |
+| `historical` | The inflow history, `scenarios/inflow_history.parquet` ([format](/en/reference/case-format/scenarios/#scenariosinflow_historyparquet)), as one trajectory, over the years of [`estimation.history_years`](/en/running/configuration/#estimation), every year when it is unset. A calendar month the file covers only in part is left out. The side is read only for a monthly season cycle. |
+| `synthetic` | The incremental inflows of the simulation pass ([`simulation/hydros/`](/en/reference/output/simulation/#simulationhydros)) after the burn-in, before the inflow non-negativity slack, so a value can be negative. The scenarios weigh the same unless the run enumerates them, and then each weighs its probability from [`simulation/scenario_summary.parquet`](/en/reference/output/simulation/#simulationscenario_summaryparquet). |
+| `model` | The closed-form moments of the fitted [PAR(p)](/en/math/par-inflow-model/) model that `exports.stochastic` writes to [`output/stochastic/`](/en/reference/output/stochastic/), with no sampling. |
+
+**Indicators.**
+
+| Indicator | Measures | Unit |
+| --- | --- | --- |
+| `mean` | Mean inflow of the season. | `m3/s` |
+| `std` | Standard deviation of the inflow of the season. | `m3/s` |
+| `skewness` | Skewness of the inflow of the season, the `g1` estimator without bias correction. | `1` |
+| `negative_fraction` | Share of the season's inflows below zero. | `1` |
+| `autocorrelation` | Correlation of the season's inflow with the inflow `lag` seasons earlier. | `1` |
+| `spatial_correlation` | Correlation between the inflows of two plants in a season. | `1` |
+| `bus_correlation` | Correlation between the summed inflows of two buses in a season. | `1` |
+| `dry_spell_frequency` | Complete dry spells per cycle. | `1/cycle` |
+| `dry_spell_duration_mean` | Mean duration of the complete dry spells. | `occurrence` |
+| `dry_spell_deficit_mean` | Mean deficit of the complete dry spells, the sum of threshold minus inflow over the spell. | `m3/s*occurrence` |
+| `dry_spell_intensity_mean` | Mean of each complete spell's deficit over its duration. | `m3/s` |
+| `dry_spell_censored_fraction` | Share of the dry spells, by weight, whose length the data cannot give. | `1` |
+
+A season occurrence is one pass through a season of the cycle, such as one
+January of a monthly cycle. Each statistic is taken per season over the
+occurrences of that season, from every scenario, and divides by the number of
+observations N, not by N - 1. The `bus` and `system` rows sum the inflows of
+the plants before the statistic, so the standard deviation of the SIN is that
+of the summed inflow and not a combination of plant deviations. The sums cover
+the plants that every sample side present holds.
+
+A dry spell is a run of consecutive occurrences with inflow strictly below the
+threshold, which is the historical mean of the season, summed like the series
+it is compared with. A spell that holds the first or last compared occurrence,
+or lies beside a missing value, is censored: it is counted and never averaged.
+The historical record is cut into windows with the length of the compared
+simulation, one starting each cycle, so both sides cut a spell at the same
+edges; without a compared simulation the whole record is one window. Under a
+per-series rule the windows of each plant, bus and the SIN have the length of
+the compared simulation of that series. A series without a compared
+simulation has the whole record as one window, and a plant outside the
+simulation has the window that the longest burn-in over the plants with a
+response leaves, or the whole record when that leaves none. A plant, bus or
+the SIN without history has no threshold, and its dry-spell rows are
+null with `no_history`. The `model` side has no formula for a dry spell and is
+null with `no_closed_form`.
+
+**Fitted-model side by residual distribution.** The `model` side gives the
+statistics the fitted process implies, from the exported PAR(p) coefficients
+and the noise covariance, so the plant correlations differ from the noise
+correlation of `correlation.json` when the process has autoregressive terms.
+What has a closed form depends on
+[`modeling.inflow_residual.distribution`](/en/running/configuration/#modelinginflow_residual):
+
+| `residual_distribution` | Rows with a value | Rows without a value |
+| --- | --- | --- |
+| `normal` | Every indicator except the dry-spell ones, for plants, buses and the SIN. The skewness is 0 and the negative fraction is that of a normal distribution with the season's mean and standard deviation. | The dry-spell rows, `no_closed_form`. |
+| `lognormal_3p` | The mean of each plant, bus and the SIN, and the standard deviation and autocorrelation of each plant. | The skewness, negative fraction and correlations, and the standard deviation and autocorrelation of buses and the SIN, `no_closed_form_lognormal`; the dry-spell rows, `no_closed_form`. |
+
+A reason of the plant outranks the distribution's where it applies. A plant
+whose fitted values differ between the stages of one season
+(`nonperiodic_inputs`) or whose model is not stationary
+(`model_not_stationary`) has every row null with that reason, and so does each
+bus and the SIN that sums it. A plant whose noise variance is above 1 has its
+mean, and every standard deviation, autocorrelation, negative fraction and
+correlation that holds it, null with `noise_variance_inflated`; the mean of a
+bus or the SIN and every skewness do not take this reason. An aggregate takes
+the first of the three reasons, in the order given here, that any of its plants
+has.
+
+**Null reasons.**
+
+| `null_reason` | Meaning |
+| --- | --- |
+| `zero_variance` | The sample has zero variance, so the statistic is undefined. |
+| `insufficient_sample` | The sample is too small to compute the statistic. |
+| `no_closed_form` | The fitted model has no closed form for this statistic. |
+| `no_closed_form_lognormal` | The statistic has no closed form under the three-parameter lognormal residual. |
+| `noise_variance_inflated` | The fitted noise variance is above 1, so the statistic is undefined. |
+| `nonperiodic_inputs` | The fitted values differ within a season, so the model is not periodic. |
+| `model_not_stationary` | The fitted model is not stationary. |
+| `no_history` | The case has no inflow history. |
+| `unsupported_cycle` | The inflow history is read only for a monthly season cycle. |
+| `no_stochastic_export` | The solved case has no exported stochastic model. |
+| `burn_in_exceeds_horizon` | The burn-in of this simulated series leaves less than one cycle of the simulation to compare. |
+| `input_unreadable` | An input file could not be read, so the statistic is left out. |
+
+An inflow history, or an `inflow_seasonal_stats.parquet` or
+`inflow_ar_coefficients.parquet` of `output/stochastic/`, that cannot be read
+costs the side it feeds, with one `report-file-unreadable` warning, and never the
+build. Initial lags that cannot be read cost only the `conditional_mean` burn-in
+rule, with the same warning. Any other result of `output/simulation/` that cannot
+be read stops the command with `novomodelo-output-unreadable` and exit code `1`.
+
+**Burn-in.** The `synthetic` side leaves out the first occurrences of the
+simulation, the burn-in, so the initial state of the run no longer shows in its
+statistics. The burn-in is a whole number of cycles, and the occurrences it
+leaves out still serve as the lag partner of the first compared occurrence.
+`burn_in_rule` names the rule that gave it:
+
+| `burn_in_rule` | Burn-in |
+| --- | --- |
+| `conditional_mean` | The run wrote the inflow lags it starts from ([`simulation/inflow_lags/`](/en/reference/output/simulation/#simulationinflow_lags)) and the fitted model is available: the first whole number of cycles after which, for every later occurrence, the mean of the standardized inflow given those lags and zero noise stays within the mean tolerance, in standard deviations, and the variance conditional on them is within the variance tolerance of the model's. |
+| `amplitude` | The same, without readable initial lags: the first whole number of cycles after which the response of the fitted model to the initial state has faded to the amplitude tolerance for every plant. |
+| `default_two_cycles` | Two cycles, when the case has no fitted model, the model has no plant with a response, or the run has no simulated scenarios. |
+| `none` | 0, when `comparison_valid` is `false`: the simulated inflows replay the history or outside scenarios and are not drawn from the fitted model. |
+
+`burn_in_scope` says whether the rule gives a burn-in per series or one for
+the whole `synthetic` side. It is `entity`, a per-series rule, under
+`conditional_mean` and `amplitude`, and `global` under `default_two_cycles`
+and `none`, whose rules stay as the table gives them. Under `entity`, each
+plant, each bus and the SIN is a series with a burn-in of its own, and the
+rule of the table judges each series on its own instead of taking the
+largest value over the plants. A plant outside the fitted model or without a
+response takes two cycles, and a plant without dynamics (every coefficient of
+its fitted model is zero) takes 0. A bus and the SIN apply the same
+criterion to the sum of their plants: under `conditional_mean`, the mean of
+the sum given the initial lags and zero noise stays within the mean
+tolerance, in standard deviations of the sum, and the variance of the sum
+conditional on them is within the variance tolerance of the model's variance of
+the sum; under `amplitude`, the response of the sum to the initial state has
+faded to the amplitude tolerance. A plant of the sum without a response is
+left out of it and holds the burn-in at two cycles or more, and when every
+plant of the sum has a response, the burn-in is 0 if none has dynamics. A
+correlation between two series is compared from the later start of the two,
+the larger of their burn-ins.
+
+The mean and amplitude tolerances follow from the effective number of
+simulated scenarios, the inverse of the sum of their squared weights, and the
+variance tolerance is a fixed relative value. The header holds
+`burn_in_rule`, `burn_in_scope`, `burn_in_occurrences` and the three
+tolerances, `burn_in_amplitude_tolerance`, `burn_in_mean_tolerance` and
+`burn_in_variance_tolerance`, which are `null` without a fitted model. Under
+`entity`, `burn_in_occurrences` is `null`. `burn_in_entity_min_occurrences`,
+`burn_in_entity_median_occurrences` and `burn_in_entity_max_occurrences` hold
+the smallest, the median and the largest burn-in over every plant of the
+simulation, every bus and the SIN, and the median can have a decimal part of
+0.5. `burn_in_entities_without_window` holds the number of series whose
+burn-in leaves less than one cycle and that are left blank, as described
+below. Under `global`, these summary keys are `null`.
+
+Under a per-series rule, a series whose burn-in leaves less than one cycle of
+the simulation is left blank: its own `synthetic` rows, and the correlations
+that hold it, are null with `burn_in_exceeds_horizon`, and the other series
+and the `historical` and `model` sides keep their statistics. The INFO
+finding `inflow-burn-in-exceeds-horizon` lists the blank series in a table
+with the columns `Level`, `ID`, `Name` and `Burn-in (occurrences)`.
+
+Under a global rule, the burn-in can cover every occurrence of the
+simulation. The `synthetic` side is then null with `burn_in_exceeds_horizon`,
+the dashboard reports the INFO finding `inflow-burn-in-exceeds-horizon`, and
+the `historical` and `model` sides keep their statistics, with
+autocorrelation up to the smaller of 12 and the cycle length.
+
+**Lags.** `autocorrelation` rows cover the lags 1 to `max_lag`. `max_lag` is
+the smaller of 12 and the cycle length and, when the `synthetic` side is
+compared, at most the number of compared occurrences minus one; under a
+per-series rule, the compared occurrences are those of the series that starts
+first among the series with at least one cycle.
+
+**By source model.** A case from `convert newave` carries the inflow history of
+`vazoes.dat` and turns `exports.stochastic` on, so its three sides can have values.
+A case from `convert decomp` has no inflow history and does not export the
+stochastic model, so its `historical` side is null with `no_history` and its
+`model` side with `no_stochastic_export`, by design. The inflow scheme of that
+case is `external`, so `comparison_valid` is `false` and its `synthetic` side
+has no burn-in; the dry-spell rows of that side are null with `no_history`.
 
 ### Exporting a DESSEM Cost Function
 
@@ -492,52 +859,102 @@ novomodelo-bridge export dessem /path/to/deck /path/to/novomodelo/case
 
 `export dessem <DECOMP_DIR> <CASE_DIR>` reads the policy checkpoint under
 `<CASE_DIR>/output/policy/` through `novomodelo-python` and writes `mapcut.<rev>`,
-`cortdeco.<rev>` and `export_manifest.json`. `DECOMP_DIR` is the deck the case
+`cortdeco.<rev>`, `infofcf.dat`, `ptoper.dat` and `export_manifest.json`. The
+checkpoint must come from a run
+of the paired novomodelo release. `DECOMP_DIR` is the deck the case
 was converted from: its `caso.dat` names the revision `<rev>`, its `hidr.dat`
 codes label the plants, and the order of its `VI` records numbers the plants
-with a water travel time, whose in-transit water the cuts carry. A plant with a
+with a water travel time, whose in-transit water the cuts carry. The plants and
+subsystems of the deck pair with those of the case by name, as in
+`compare decomp`. A plant with a
 travel time but no `VI` record in the deck, a travel time that is not a whole
-number of hours, a plant with a travel time but no downstream plant, and a case
-converted from another deck (`case-deck-mismatch`) are refused. Plants marked
+number of hours, and a plant with a travel time but no downstream plant are
+refused. So are, with `case-deck-mismatch`, a case converted from another deck,
+a name given to two hydros or two subsystems, and a policy whose storage hydros
+are not the case's. Plants marked
 `NW` are left out of the cuts, and an operated plant that drains into one is
 refused. The cuts of the first cut-building node carry each anticipated-thermal
-(GNL) plant's coefficient for the delivery of the case's second stage, the same
-on every load block, and `mapcut` record 9 carries that stage's load-block
-hours; the policy's other GNL coefficients are left out. A plant with no
-coefficient for that delivery, or a coefficient of exactly zero, is written as
-`0.0` with a warning. Each stage's `mapcut` record 10 carries the cost of the
-GNL generation committed before the study, priced from the commitment windows
-in the case's `boundary_conditions.json`. Each `cortdeco` cut's right-hand side
+(GNL) plant's coefficient for the delivery the plant commits in the case's first
+stage, the same on every load block, and `mapcut` record 9 carries the
+load-block hours of the month after the study: DECOMP's mean month of 730.5 h,
+split by the load-block shares of `cortesh.dat`. The policy's other GNL
+coefficients are left out, and a deck with GNL plants and no `cortesh.dat` is
+refused (`source-file-missing`). A plant with no coefficient for that delivery
+is written as `0.0` with a warning (`dessem-fcf-gnl-delivery-missing`), and a
+coefficient of exactly zero is written unchanged. Each stage's `mapcut` record
+10 carries the cost of the GNL generation committed before the study, priced
+from the commitment windows in the case's `boundary_conditions.json`, plus the
+cost of the GNL generation the stage signals past the study: the first stage
+signals the month after the study, the last stage, when it is not the first, the
+month after that, and the other stages signal none. Each `cortdeco` cut's right-hand side
 is in useful volume, measured from each plant's minimum storage in force at the
 end of the cut's stage, and a deck with another number of stages than the case
 is refused. `export dessem` reads the case's `boundary_conditions.json` or the
 deprecated `initial_conditions.json`, and refuses a case that holds both.
 
+`infofcf.dat` and `ptoper.dat` hold means over the scenarios of the case's
+simulation in `<CASE_DIR>/output/simulation/`. `infofcf.dat` carries the
+`MAPFCF` records of the travel-time plants and of the GNL load blocks, each GNL
+plant's `FCFFIX` `GTERF` generation for the delivery its cuts price, and each
+subsystem's `BENFUT` spot price in each stage. `ptoper.dat`, written only for a
+case with GNL plants, fixes each GNL plant's generation, from the start of the first
+stage to the end of the study, at its mean in the first stage. When the
+simulation is absent, unreadable or incomplete, or gives a GNL mean below zero,
+`export dessem` writes `mapcut.<rev>` and `cortdeco.<rev>` without
+`infofcf.dat` and `ptoper.dat`, record 10 carries no signalled cost, and the
+export warns (`dessem-fcf-infofcf-unwritten`) and exits `0`.
+
 | Flag                 | Description                                                       |
 | -------------------- | ----------------------------------------------------------------- |
 | `--output, -o PATH`  | Output directory. Default `<case_dir>/dessem_fcf/`.               |
-| `--force`            | Overwrite the outputs if the output directory already holds them. |
+| `--force`            | Overwrite the outputs if the output directory already holds any of them. |
 | `--audit-csv`        | Also write the cuts as audit CSV files.                           |
 | `--include-terminal` | Include the terminal pool in the audit CSV files.                 |
 | `--json`             | Emit a single machine-readable JSON verdict to stdout.            |
 
 `export dessem` also shares `convert`'s `-v/--verbose`, `--log-file`,
 `--no-color`, and `--quiet` flags. Exit codes: `0` written, `1` error.
+Without `--force`, an output directory that holds `mapcut.<rev>`,
+`cortdeco.<rev>`, `infofcf.dat`, `ptoper.dat` or `export_manifest.json` stops
+the export with `output-exists` and exit `1` before anything is written. With
+it, an earlier `infofcf.dat` or `ptoper.dat` that the export does not write is
+deleted.
 
 ---
 
 ## Conversion Details
 
-### Entity ID Renumbering
+### Entity IDs and Start Dates
 
-NEWAVE identifies subsystems and plants by arbitrary 1-based codes; Novomodelo uses
-0-based ids with no gaps. novomodelo-bridge sorts the source codes in ascending order and
-assigns the ids 0, 1, 2 and so on in that order, so an id does not depend on
-how the deck orders its entities, and an entity keeps the same id in every
-output file. `compare newave` rebuilds the same numbering from the source case,
-so results trace back to the source codes. `convert decomp` sorts the deck's
-codes the same way and adds one converter-created transshipment bus after the
-declared subsystems.
+Each hydro, thermal, bus and pumping station takes its source code as its id in
+every output file, so results trace back to the source codes. Each file lists
+its entities in ascending id order.
+
+| Entity          | NEWAVE code                                          | DECOMP code                                                    |
+| --------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| Hydro           | `codigo_usina` of `confhd.dat`                       | `codigo_usina` of `UH`                                         |
+| Thermal         | `codigo_usina` of `conft.dat`                        | `codigo_usina` of `CT`, or the `TG` code of a GNL thermal      |
+| Bus             | subsystem code of `sistema.dat` (or of `ree.dat`)    | `codigo_submercado` of `SB`; the `IV` transshipment node is bus 6 |
+| Pumping station | `codigo_estacao` of `estacao-bombeamento.csv`        | `codigo_usina` of `UE`                                         |
+
+`convert` and `check` refuse, on both tracks except where one is named:
+
+- a deck that declares one of these codes twice, and a `TG` code that `CT` also
+  declares (`source-field-parse`, naming the file and the repeated codes);
+- a deck with a converted hydro coded 1000 or above (`source-unsupported`). A
+  converted case keeps those ids for the auxiliary coupling plants
+  (`ACOPL-<code> <name>`, with id 1000 plus the plant's code) that
+  `convert decomp` adds for the boundary cuts; `--no-fcf` does not lift the
+  refusal;
+- on the DECOMP track, a deck that declares subsystem 6 in `SB`, the id of the
+  `IV` node (`source-unsupported`).
+
+The `operational_start_date` of a hydro in `system/hydros.json` and of a thermal
+in `system/thermals.json` is the date the plant entered operation, or is
+expected to, from the register novomodelo-bridge carries by plant code and name. A
+plant the register lacks, or holds under another name, takes a date derived from
+the deck and is listed in a note. The date orders the plants in the Novomodelo case
+and does not decide when a plant enters operation.
 
 ### Which Plants Are Converted
 
@@ -545,27 +962,65 @@ In a NEWAVE case, a hydro becomes a Novomodelo entity when `confhd.dat` marks it
 service: operating (`EX`) or operating with an expansion still to come (`EE`).
 An `EE` plant operates from the first stage at the machine configuration
 `modif.dat` declares for the study start, and gains the machines listed in
-`exph.dat` as they enter service, through per-stage bounds. Plants that do not
-exist yet are left out, except a future plant whose `exph.dat` schedule fills
-its dead volume. Fictitious accounting plants are removed; they are identified
+`exph.dat` as they enter service, through per-stage bounds. A plant's
+`modif.dat` block applies only when its `confhd.dat` MODIF flag is 1, as in
+NEWAVE: with MODIF 0 the plant keeps its `hidr.dat` data, and `convert newave`
+warns, naming the plant and the records left out
+(`modif-block-skipped-unmodified-plant`). Plants that do not exist yet are
+left out, except a future plant whose `exph.dat` schedule fills its dead
+volume. Such a plant fills at the rate its `exph.dat` schedule sets, so a
+filling that ends after the case's last stage leaves the plant partly filled
+at the end of the case. A future plant whose `exph.dat` dead volume is already
+full starts at its minimum storage, fills nothing, operates from its
+`exph.dat` entry and is listed in a note. Fictitious accounting plants are
+removed. They are identified
 structurally, as a plant with zero productivity that shares its inflow gauge
-with a generating plant and that no pumping station uses, and a cascade link
-through a removed plant is rewired to the next real plant downstream.
+with a generating plant the case converts, a filling future plant included, and
+that no pumping station uses, and a cascade link through a removed plant is
+rewired to the next real plant downstream. A real plant whose `confhd.dat`
+cascade ends takes the cascade of the fictitious plant on its gauge. When
+`exph.dat` gives the fictitious plant the filling and the real plant on its
+gauge only machines, the case leaves out both, the inflow of their gauge goes to
+the next plant downstream, and `convert newave` warns, naming both plants
+(`fictitious-plant-twin-not-converted`).
 
 `convert decomp` converts the deck's operated hydros, with the deck's registry
 overrides applied, and its small plants as must-run non-controllable sources.
-Its `UH` plants marked `NW` become hydros that enter after the horizon, so the
-boundary cuts price them; an `NW` reservoir whose deck volume is above its
-minimum storage, or a `VI` record on or into an `NW` plant, stops the
+Its `UH` plants marked `NW` become hydros that enter after the horizon and
+start empty, at 0 hm³, as in DECOMP: a volume their `UH` row gives is ignored
+and listed in a note, and their minimum storage is lowered to 0, which cannot
+bind before they enter. The boundary cuts carry their inflow terms and give
+their storage no value. A `VI` record on or into an `NW` plant stops the
 conversion.
-The renewable parks of its `renovaveis` file, with their generation on the
+
+A `UH` plant with an initial dead volume (field 8) starts at that volume and
+operates from its field 7 stage, counted from 1, as in DECOMP; a field 7 stage
+after the last stage keeps the plant in the case without operating. A plant
+that starts below its minimum volume fills at the rates of its `VM` record,
+with the bottom outflows of its `DF` record as its minimum outflows on those
+stages, and is listed in a note. A plant whose dead volume is at or above its
+minimum volume starts at it, held in its storage range, and fills nothing. A
+plant below its minimum with no nonzero `VM` rate starts at its minimum
+volume, with the warning `decomp-dead-volume-filling-unconverted`.
+`convert decomp` and `check decomp` refuse a plant that starts below its
+minimum volume with `UH` field 7 blank or 1, a plant with a second `VM` or
+`DF` record, and a plant entering inside the case whose `VM` rates fill less
+than its minimum volume by its field 7 stage. The boundary cuts give no
+storage value to a plant still filling when the study ends, as to an `NW`
+plant, and `convert decomp` warns, naming it
+(`boundary-fcf-filling-storage-unpriced`).
+
+The renewable parks of the deck's `renovaveis` file, with their generation on the
 `PEE-GER-PER-PAT-CEN` or the `PEE-GER-PER-PAT` card, also become
 non-controllable sources. A park whose `PEE-CONFIG-PER` operating state is
 `centralizado` can be curtailed below its declared generation; a park in any
 other state is must-run, and so is a park with no state, with a warning.
 `convert decomp` writes a `non_controllable_source.curtailment_cost` of
 `0.0` to `penalties.json`, so curtailing a park is free and the cheapest way
-to absorb a surplus.
+to absorb a surplus. `convert decomp` also writes a `hydro.diversion_cost` of
+`0.0`, so the flow a plant diverts (`QDES`) costs nothing, as in DECOMP, whose
+`PE` record prices spillage, interchange and `DA` withdrawals but no diverted
+flow.
 A park declared on both generation cards, or with more than one operating
 state, stops the conversion.
 
@@ -587,7 +1042,7 @@ applies. The warnings carry `tailrace-*` codes in the `--json` output of
 `check decomp` and `convert decomp`.
 
 For the full list of conversion rules, see the novomodelo-bridge
-[NEWAVE track guide](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.23.0/docs/newave.md).
+[NEWAVE track guide](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.24.0/docs/newave.md).
 
 ### Study Settings
 
@@ -617,11 +1072,43 @@ selection, with the deck's number of synthetic series.
 
 `convert newave` sets the `distribution` of
 [`modeling.inflow_residual`](/en/running/configuration/#modelinginflow_residual)
-to `lognormal_3p`. A deterministic deck and a simulation-only run on the
-historical series draw no inflow noise and keep the `normal` default. A deck
-that trains and then simulates the historical series keeps `normal` too, since
-Novomodelo refuses `lognormal_3p` with a historical simulation, and
-`convert newave` warns (`par-residual-lognormal-unavailable`).
+to `lognormal_3p`, also for a deck that trains and then simulates the
+historical series. A deterministic deck and a simulation-only run on the
+historical series draw no inflow noise and keep the `normal` default.
+
+`convert newave` takes the micro-penalties (interchange, energy excess, the
+spillage and turbined-flow entries of the individualized periods, and the
+diverted-flow entry) from `micropenalidades.dat`, and NEWAVE's default for an
+entry the file lacks or a deck without the file, as NEWAVE does, and lists
+the entries it takes in a note; a blank value reads as 0. The
+equivalent-reservoir spillage entries are not used, and wind curtailment has
+no cost. `convert newave` and `check newave` stop on a negative entry and on
+a 0 in `INTERCAMBIO`, `VERTIMENTO EM PERIODOS INDIV.` or `EXCESSO DE ENERGIA`,
+which Novomodelo does not accept; a 0 turbined-flow or diverted-flow entry
+converts.
+
+`convert newave` multiplies the `penalid.dat` VAZMIN, TURBMN and TURBMX penalties
+and the spillage, turbined-flow and diverted-flow micro-penalties, in R\$/MWh, by
+the system's mean productivity, as NEWAVE does (its `pmo.dat` lists the converted
+values): the mean
+productivity of the plants operating in each stage, plants of zero productivity
+included. A future plant that `exph.dat` brings into service counts from the
+stage after its filling ends, or from its first machine when it has no filling, also
+when the case leaves it out. A stage whose mean differs from the first stage's
+takes its own penalties in `constraints/penalty_overrides_hydro.parquet`.
+
+In the post-study months, `convert newave` writes each thermal plant's minimum
+and maximum generation to `constraints/thermal_bounds.parquet` by `dger.dat`
+`SAZ. GTMIN E GTMAX`: at 1 each post-study month repeats the same month of the
+last 12 study months, and at any other value, or without the line, every
+post-study month holds the last study month's values. The thermal cost holds
+the last study month's value whatever the flag. `convert newave` converts the
+dated `VAZMAXT` records of `modif.dat` into the per-stage maximum outflow of
+`constraints/hydro_bounds.parquet` only when `dger.dat` `REST. DEFL. MAXIMA`
+is 1; a missing value reads as 0, as in NEWAVE, and with the switch off a note
+names the plants whose records are left out. A value of 99999 means no limit,
+and a cap below the stage's minimum outflow is raised to that minimum, with
+the `hydro-bounds-raised-to-declared-minimum` warning.
 
 ### Risk Measure Support
 
@@ -636,7 +1123,7 @@ in `stages.json`. Three modes are supported:
 
 ### Generic Constraints
 
-`convert newave` converts three families of source constraints into Novomodelo's
+`convert newave` converts four families of source constraints into Novomodelo's
 generic-constraint authoring format: one definition per constraint in
 `generic_constraints.json` (a `name`, an `expression`, and an optional `slack`),
 merged with sequential integer IDs, and per-stage right-hand-side bounds in
@@ -662,6 +1149,23 @@ merged with sequential integer IDs, and per-stage right-hand-side bounds in
   `per_hour` slack priced at the `penalid.dat` electric-constraint penalty, or
   at 10 times the largest deficit cost when the case declares none. A
   constraint with a term the case cannot carry is left out, with a warning.
+- **Flow** -- hydraulic flow constraints from `restricao-vazao.csv`, converted
+  only when `REST.HID. VAZAO(RHQ)` in `dger.dat` is 1 (a missing value reads
+  as 0, as in NEWAVE). Each `RHQ` formula is translated term by term into
+  Novomodelo terms and ids, `qtur` to `hydro_turbined`, `qver` to
+  `hydro_spillage`, `qdef` to `hydro_outflow`, `qdes` to `hydro_diversion` and
+  `qbom` to `pumping_flow`, as the constraint `RHQ_<code>`. Its bounds hold the
+  `RHQ-LIM-FORM-PER-PAT` limits per stage and block over the stages in which
+  the plants are represented individually, the only period in which NEWAVE
+  applies the constraint; a blank limit, or one at the file's no-limit value,
+  means no limit, and a constraint with no limit on any stage is left out,
+  with a note. Each constraint has a `per_hour` slack priced at the
+  `penalid.dat` RESTHQ penalty, or at the VAZMIN penalty when RESTHQ is
+  absent, or at 10 times the largest deficit cost when the case declares
+  neither, times the system's mean productivity. A constraint with a term on a
+  plant or pumping station the case lacks is left out, with a warning, and
+  `convert newave` and `check newave` refuse a deck with piecewise-linear flow
+  constraints (`RHQ-LS-LPP-VOLI`).
 - **AGRINT** -- exchange-group limits, each a cap on a weighted sum of
   directional line flows, with no slack.
 
@@ -688,7 +1192,7 @@ the constraint the submarket's other plants could serve it.
 
 `convert decomp` translates each LIBS restriction term by term into Novomodelo
 terms and ids, as the DECOMP guide's
-[Electrical constraints](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.23.0/docs/decomp.md#electrical-constraints)
+[Electrical constraints](https://github.com/ons-ccee-epe/novomodelo-bridge/blob/v0.24.0/docs/decomp.md#electrical-constraints)
 section lists. The load becomes `bus_load_value`, the available power
 `hydro_availability`, a GNL plant's `ger_usit` its `thermal_generation`, and a
 `se` an `if`. An alias, an expression, a `peq_<name>_<subsystem>` series and
@@ -710,7 +1214,7 @@ warning.
 
 Each soft constraint's slack declares its `penalty_basis`: VminOP is
 `per_unit`, so its penalty is charged per MWh of violation, and the electric
-constraints are `per_hour`. On the DECOMP track, RHE bounds useful stored energy
+and flow constraints are `per_hour`. On the DECOMP track, RHE bounds useful stored energy
 the same way as VminOP, one constraint per record, and is `per_unit`. `HV` is
 `per_unit` too, a price per hm³ of violation. The `RE`, `HQ`, soft LIBS and
 `RI_ANDE` constraints are `per_hour`, and a `hard` LIBS constraint has no slack.
@@ -727,7 +1231,9 @@ delete the deprecated files. A case that keeps either of them beside
 `boundary_conditions.json` is refused.
 
 `convert newave` and `convert decomp` write the current files directly, so a case
-they produce already uses the current files. The move applies to cases authored by
+they produce already uses the current files, and with `--force` both remove an
+`initial_conditions.json` or `post_study_stages.json` the destination holds.
+The move applies to cases authored by
 hand or written by a converter that emits the deprecated files.
 
 | Deprecated field                                                  | Current field                                                         |
@@ -767,18 +1273,21 @@ with the date sentinel `-2147483648`, and the `arrival_start_date` and
 
 ## Dependencies
 
-novomodelo-bridge 0.23.0 installs its runtime dependencies with the package. Four
+novomodelo-bridge 0.24.0 installs its runtime dependencies with the package. Four
 pins matter:
 
-- `novomodelo-python==0.23.0`: the pinned version is the bridge's `MIN_NOVOMODELO_VERSION`
-  (`0.23.0`), and a packaging test keeps the pin and that constant in lockstep.
-- `inewave>=1.17.2`: the NEWAVE file reader.
-- `idecomp>=1.19.0`: the DECOMP file reader, which reads the `dadger.rvN` fields
-  in the columns of the DECOMP manual.
+- `novomodelo-python==0.24.1`: the pinned version is the bridge's `MIN_NOVOMODELO_VERSION`
+  (`0.24.1`), and a packaging test keeps the pin and that constant in lockstep.
+- `inewave>=1.18.2`: the NEWAVE file reader, which reads `micropenalidades.dat`
+  and the `dger.dat` line `SAZ. GTMIN E GTMAX`, and reads in full a `vazpast.dat`
+  value written one column to the right of its field.
+- `idecomp>=1.21.0`: the DECOMP file reader, which reads the `dadger.rvN` fields
+  in the columns of the DECOMP manual, keeps a blank field inside a record at
+  its position, and reads the `VM` and `DF` records.
 - `cfinterface>=1.10.4`: the file-format library both readers are built on,
   which the bridge also imports directly.
 
-The bridge also requires pandas 3.1, plotly 7.1, polars 2.1, pyarrow 26, rich 15
+The bridge also requires numpy 2.0, pandas 3.1, plotly 7.1, polars 2.1, pyarrow 26, rich 15
 and typer 0.29.1 or newer, so installing it into an existing environment
 upgrades them.
 

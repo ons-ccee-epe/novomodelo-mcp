@@ -1,10 +1,10 @@
 ---
 title: Training Output
-description: "Schemas of the training/ files novomodelo run writes: the convergence log, timing and solver statistics, the retry histogram, the scaling report, cut-selection statistics and the output dictionaries."
+description: "Schemas of the training/ files novomodelo run writes: the convergence log, timing and solver statistics, the retry histogram, the scaling report, the forward-pass export, cut-selection statistics and the output dictionaries."
 ---
 
 Each section below gives the schema of a file or directory that `novomodelo run`
-writes under `training/`, with the four output dictionary files last; the
+writes under `training/`, with the output dictionary files last; the
 `training/metadata.json`, `training/model_provenance.json` and
 `training/hydro_models.json` schemas are on the Metadata Files and Hydro Model
 Artifacts pages.
@@ -247,7 +247,7 @@ The JSON is a single top-level object:
 | `summary.worst_pre_scaling_matrix_ratio`  | number  | No       | —     | Maximum pre-scaling matrix coefficient ratio across all stages.     |
 | `summary.worst_post_scaling_matrix_ratio` | number  | No       | —     | Maximum post-scaling matrix coefficient ratio across all stages.    |
 | `summary.improvement_factor`              | number  | No       | —     | `worst_pre_scaling_matrix_ratio / worst_post_scaling_matrix_ratio`. |
-| `summary.num_stages`                      | integer | No       | —     | Number of stages.                                                   |
+| `summary.num_stages`                      | integer | No       | —     | Number of study stages.                                             |
 
 ---
 
@@ -279,9 +279,155 @@ pool.
 
 ---
 
+## `training/forward_passes/`
+
+`novomodelo run` writes this directory only when [`exports.forward_passes`](/en/running/configuration/#exportsforward_passes) is set. A run that trains without the key removes the `training/forward_passes/` tree and `training/dictionaries/forward_passes.csv` that an earlier run left, and a run that does not train leaves them. Each exported training iteration has its own partition, and the files of an iteration are complete once its `summary/` file exists. The export records each forward pass as training solved it, with the cuts of that iteration and a warm-started solver, so it is not a simulation of the final policy.
+
+```text
+training/forward_passes/
+├── <family>/iteration=NNNN/forward_pass=NNNN/data.parquet
+├── paths/iteration=NNNN/data.parquet
+├── summary/iteration=NNNN/data.parquet
+├── statistics/
+└── metadata.json
+```
+
+`NNNN` is the number zero-padded to four digits. `metadata.json` is described in [Metadata Files](/en/reference/output/metadata/#trainingforward_passesmetadatajson).
+
+| Family | Schema |
+| ------ | ------ |
+| `costs` | [`simulation/costs/`](/en/reference/output/simulation/#simulationcosts) |
+| `hydros` | [`simulation/hydros/`](/en/reference/output/simulation/#simulationhydros) |
+| `hydro_bus_generation` | [`simulation/hydro_bus_generation/`](/en/reference/output/simulation/#simulationhydro_bus_generation) |
+| `thermals` | [`simulation/thermals/`](/en/reference/output/simulation/#simulationthermals) |
+| `exchanges` | [`simulation/exchanges/`](/en/reference/output/simulation/#simulationexchanges) |
+| `buses` | [`simulation/buses/`](/en/reference/output/simulation/#simulationbuses) |
+| `pumping_stations` | [`simulation/pumping_stations/`](/en/reference/output/simulation/#simulationpumping_stations) |
+| `contracts` | [`simulation/contracts/`](/en/reference/output/simulation/#simulationcontracts) |
+| `non_controllables` | [`simulation/non_controllables/`](/en/reference/output/simulation/#simulationnon_controllables) |
+| `inflow_lags` | [`simulation/inflow_lags/`](/en/reference/output/simulation/#simulationinflow_lags) |
+| `in_transit` | [`simulation/in_transit/`](/en/reference/output/simulation/#simulationin_transit) |
+| `transit_seed` | [`simulation/transit_seed/`](/en/reference/output/simulation/#simulationtransit_seed) |
+| `violations/generic` | [`simulation/violations/generic/`](/en/reference/output/simulation/#simulationviolationsgeneric) |
+| `generic_activation` | `simulation/generic_activation/` |
+| `fpha_active_planes` | [`simulation/fpha_active_planes/`](/en/reference/output/simulation/#simulationfpha_active_planes) |
+| `cut_weights` | [`simulation/cut_weights/`](/en/reference/output/simulation/#simulationcut_weights) |
+| `anticipated_lanes` | [`simulation/anticipated_lanes/`](/en/reference/output/simulation/#simulationanticipated_lanes) |
+| `anticipated_in_transit` | [`simulation/anticipated_in_transit/`](/en/reference/output/simulation/#simulationanticipated_in_transit) |
+
+Each family file has the columns of its `simulation/` counterpart with `scenario_id` replaced by two leading columns: `iteration` (Int32), the 1-based training iteration, as in `training/convergence.parquet`; and `forward_pass` (Int32), the 0-based index of the pass in the iteration across all ranks. Within a forward pass, the `hydros` and `thermals` files hold the rows of their `simulation/` counterparts in the same order, stage rows included.
+
+### `paths/`
+
+One row per (forward pass, stage), sorted by `forward_pass` then `stage_id`. 7 columns.
+
+| Name             | Type  | Nullable | Units | Description |
+| ---------------- | ----- | -------- | ----- | ----------- |
+| `iteration`      | Int32 | No       | —     | Training iteration number (1-based). |
+| `forward_pass`   | Int32 | No       | —     | 0-based index of the forward pass in the iteration across all ranks. |
+| `stage_id`       | Int32 | No       | —     | Declared stage id (from `stages.json`). |
+| `node_id`        | Int32 | No       | —     | Visited policy-graph node id. |
+| `inflow_draw_id` | Int32 | Yes      | —     | Index of the inflow scenario drawn at this stage. `null` when inflows are not sampled. |
+| `load_draw_id`   | Int32 | Yes      | —     | Index of the load scenario drawn at this stage. `null` when load is not sampled. |
+| `ncs_draw_id`    | Int32 | Yes      | —     | Index of the non-controllable-source scenario drawn at this stage. `null` when that class is not sampled. |
+
+### `summary/`
+
+One row per forward pass, sorted by `forward_pass`. 4 columns.
+
+**Methodology:** [Upper Bound Evaluation](/en/math/upper-bound-evaluation)
+
+| Name                        | Type    | Nullable | Units | Description |
+| --------------------------- | ------- | -------- | ----- | ----------- |
+| `iteration`                 | Int32   | No       | —     | Training iteration number (1-based). |
+| `forward_pass`              | Int32   | No       | —     | 0-based index of the forward pass in the iteration across all ranks. |
+| `probability`               | Float64 | Yes      | —     | Weight of the pass when the forward selection enumerates the scenario tree. `null` when it samples. |
+| `discounted_immediate_cost` | Float64 | No       | USD   | Cost of the pass as it entered the upper-bound estimate. |
+
+In `costs/`, `immediate_cost` is the undiscounted cost of the stage. `discounted_immediate_cost` sums the stage costs, each multiplied by the product of the discount factors up to that stage, and under a boundary policy includes the terminal value at the last stage, as `simulation/scenario_summary.parquet` does. Under a nested risk measure the upper bound is computed from the undiscounted stage costs; see [Upper Bound Evaluation](/en/math/upper-bound-evaluation).
+
+A family file joins `paths/` on (`iteration`, `forward_pass`, `stage_id`) and `summary/` on (`iteration`, `forward_pass`). `iteration` matches `training/convergence.parquet`.
+
+### `statistics/`
+
+Per-iteration statistics of the forward passes: for each family of the table below, one partition per iteration holds the mean, standard deviation, minimum, quantiles, maximum and count of every measure across the forward passes of that iteration, for each stage and entity.
+
+**Methodology:** [Risk Measures](/en/math/risk-measures/)
+
+#### When the tree is written
+
+`novomodelo run`, the Python function [`novomodelo.run.run`](/en/reference/python-api/#novomodelorunrun) and [`Study.train`](/en/reference/python-api/#novomodelostudytrain) write the tree after every training they complete with [`exports.forward_passes`](/en/running/configuration/#exports) set in the configuration of that run. The step runs after `training/_SUCCESS`, and after the simulation statistics when the run also simulated. It writes one partition per iteration committed in `training/forward_passes/metadata.json`. An iteration left partial by an interrupted run gets no partition. The tree is complete once `training/forward_passes/statistics/_SUCCESS` exists. A signal stop (SIGTERM or SIGINT) before the step skips it. A signal during the step stops it: the tree gets no `_SUCCESS`, `novomodelo run` exits with code 5 and the Python call raises `KeyboardInterrupt`. `novomodelo statistics <CASE_DIR>` and `novomodelo.write_statistics` rebuild the tree from the export beside it, without solving.
+
+```text
+training/forward_passes/statistics/
+├── <table>/iteration=NNNN/data.parquet
+├── by_bus/<table>/iteration=NNNN/data.parquet
+├── system/<table>/iteration=NNNN/data.parquet
+├── summary/iteration=NNNN/data.parquet
+├── metadata.json
+└── _SUCCESS
+```
+
+Each row below is one dataset directory of the tree. The second column names the raw dataset it reads, using the family names of the table above.
+
+| Statistics directory | Raw dataset |
+| -------------------- | ----------- |
+| `training/forward_passes/statistics/costs` | `costs/` |
+| `training/forward_passes/statistics/hydros` | `hydros/` |
+| `training/forward_passes/statistics/system/hydros` | `hydros/` |
+| `training/forward_passes/statistics/hydro_bus_generation` | `hydro_bus_generation/` |
+| `training/forward_passes/statistics/by_bus/hydro_bus_generation` | `hydro_bus_generation/` |
+| `training/forward_passes/statistics/thermals` | `thermals/` |
+| `training/forward_passes/statistics/by_bus/thermals` | `thermals/` |
+| `training/forward_passes/statistics/system/thermals` | `thermals/` |
+| `training/forward_passes/statistics/exchanges` | `exchanges/` |
+| `training/forward_passes/statistics/system/exchanges` | `exchanges/` |
+| `training/forward_passes/statistics/buses` | `buses/` |
+| `training/forward_passes/statistics/system/buses` | `buses/` |
+| `training/forward_passes/statistics/pumping_stations` | `pumping_stations/` |
+| `training/forward_passes/statistics/by_bus/pumping_stations` | `pumping_stations/` |
+| `training/forward_passes/statistics/system/pumping_stations` | `pumping_stations/` |
+| `training/forward_passes/statistics/contracts` | `contracts/` |
+| `training/forward_passes/statistics/by_bus/contracts` | `contracts/` |
+| `training/forward_passes/statistics/system/contracts` | `contracts/` |
+| `training/forward_passes/statistics/non_controllables` | `non_controllables/` |
+| `training/forward_passes/statistics/by_bus/non_controllables` | `non_controllables/` |
+| `training/forward_passes/statistics/system/non_controllables` | `non_controllables/` |
+| `training/forward_passes/statistics/in_transit` | `in_transit/` |
+| `training/forward_passes/statistics/violations/generic` | `violations/generic/` |
+| `training/forward_passes/statistics/anticipated_lanes` | `anticipated_lanes/` |
+| `training/forward_passes/statistics/anticipated_in_transit` | `anticipated_in_transit/` |
+| `training/forward_passes/statistics/summary` | [`summary/`](#summary) |
+
+#### Columns
+
+Each file has the columns of its counterpart in [`simulation/statistics/`](/en/reference/output/simulation/#simulationstatistics), with `iteration` (Int32), the 1-based training iteration, after `sample_count`. The statistics, estimators, stage rows, aggregation rules and reading limits are those of the simulation statistics, described there, with the forward passes of the iteration in place of the scenarios. An iteration is a census when the forward selection enumerates the scenario tree, so its `summary/` `probability` column holds the weights, and uniform otherwise.
+
+#### Reading the statistics
+
+Each partition holds the statistics of the forward passes of one iteration, and no table aggregates across iterations. The statistics are an in-sample diagnostic of the policy of their iteration. The passes were solved as training ran, with the cuts of that iteration and a warm-started solver, so they do not describe the final policy. The statistics of the final policy are in `simulation/statistics/`.
+
+#### Missing files and absent families
+
+The step covers every forward pass of the `summary/` file of each iteration. A forward pass that lacks a file of a family that other forward passes of its iteration have stops the step under both weight regimes, with an error that names the iteration, the family and every such forward pass:
+
+```text
+forward passes 1, 3 of iteration 2 lack a costs output file that other forward passes have
+```
+
+The tree then has no `metadata.json` and no `_SUCCESS`, `novomodelo run` exits `4`, and the Python function [`novomodelo.run.run`](/en/reference/python-api/#novomodelorunrun) raises `novomodelo.errors.InternalError`.
+
+A family that no forward pass of an iteration writes has no table for that iteration, and `absent_families` of that iteration in [Metadata Files](/en/reference/output/metadata/#trainingforward_passesstatisticsmetadatajson) lists it. The step prints no warning for it, and the Python function raises none.
+
+#### Removal
+
+A run that trains removes the tree before training, with one exception: a resumed run with `exports.forward_passes` over a complete tree (with its `_SUCCESS`) written by the same novomodelo version keeps the partitions of the committed iterations it retains and computes only the others, and ends with the tree that a full recompute writes. A run that does not train leaves the tree.
+
+---
+
 ## `training/dictionaries/`
 
-Four self-documenting files that allow output Parquet files to be interpreted
+Self-documenting files that allow output Parquet files to be interpreted
 without reference to the original input case. All files are written atomically.
 
 ### `codes.json`
@@ -359,7 +505,7 @@ id-sorted `unit_groups` order).
 One row per column of every output schema that carries a `variables.csv` label.
 The `file` column holds that label, not a file path; the label table below maps
 each label to its output file. Documents every column's name, type, unit of
-measure, description, and nullability. Useful for building generic result
+measure, description, nullability and, on the columns the statistics tables are computed from, the aggregation rules. Useful for building generic result
 readers that do not hard-code column names.
 
 | Name          | Type   | Nullable | Units | Description                                                                                                                                                   |
@@ -367,9 +513,11 @@ readers that do not hard-code column names.
 | `file`        | string | No       | —     | Label of the output schema this column belongs to (e.g. `"hydros"`, `"costs"`); not a file path. The label table lists the files for each label.              |
 | `column`      | string | No       | —     | Exact column name as it appears in the Parquet file.                                                                                                          |
 | `type`        | string | No       | —     | Lowercase column type token: `i8`, `i32`, `i64`, `u32`, `u64`, `f64`, `bool`, `string`, `date32`, or `unknown`.                                               |
-| `unit`        | string | No       | —     | Physical unit, spelled in ASCII: `""` for dimensionless, code, boolean and id columns, or one of `$`, `$/MWh`, `$/hm3`, `%`, `MW`, `MW/(m3/s)`, `MWh`, `hm3`, `m3/s`, `ms`; `varies` when the unit depends on the row (`generic_violations.slack_value`, `generic_activation.bound_lower`, `generic_activation.bound_upper`). |
+| `unit`        | string | No       | —     | Physical unit, spelled in ASCII: `""` for dimensionless, code, boolean and id columns, or one of `$`, `$/MWh`, `$/hm3`, `%`, `MW`, `MW/(m3/s)`, `MWh`, `hm3`, `m`, `m3/s`, `ms`; `varies` when the unit depends on the row (`generic_violations.slack_value`, `generic_violations.bound_lower_marginal_cost`, `generic_violations.bound_upper_benefit`, `generic_activation.bound_lower`, `generic_activation.bound_upper`). |
 | `description` | string | No       | —     | Short description of the column's meaning.                                                                                                                    |
 | `nullable`    | string | No       | —     | `"true"` or `"false"`.                                                                                                                                        |
+| `block_aggregation` | string | No | — | Rule that the statistics tables use to take the stage value of the column from its blocks: `sum`, `hwm`, `stage`, `stage, else hwm` (written in the file as `"stage, else hwm"`) or `none`. Empty on every row of a column without a rule. See [Statistics](/en/reference/output/simulation/#simulationstatistics). |
+| `entity_aggregation` | string | No | — | Rule that the statistics tables use to take the bus or system total of the column from its entities: `sum` or `none`. Empty on every row of a column without a rule. See [Statistics](/en/reference/output/simulation/#simulationstatistics). |
 
 The table below maps each `file` label to its output file or directory.
 
@@ -388,9 +536,12 @@ The table below maps each `file` label to its output file or directory.
 | `in_transit`                | `simulation/in_transit/`                                                                       |
 | `transit_seed`              | `simulation/transit_seed/`                                                                     |
 | `anticipated_lanes`         | `simulation/anticipated_lanes/`                                                                |
+| `anticipated_in_transit`    | `simulation/anticipated_in_transit/`                                                           |
 | `fixed_delivery`            | `anticipated/fixed_deliveries.parquet`                                                         |
 | `generic_violations`        | `simulation/violations/generic/`                                                               |
 | `generic_activation`        | `simulation/generic_activation/`                                                               |
+| `fpha_active_planes`        | `simulation/fpha_active_planes/`                                                               |
+| `cut_weights`               | `simulation/cut_weights/`                                                                      |
 | `paths`                     | `simulation/paths.parquet`                                                                     |
 | `scenario_summary`          | `simulation/scenario_summary.parquet`                                                          |
 | `convergence`               | `training/convergence.parquet`                                                                 |
@@ -398,11 +549,18 @@ The table below maps each `file` label to its output file or directory.
 | `cut_selection`             | `training/cut_selection/iterations.parquet`                                                    |
 | `solver_iterations`         | `training/solver/iterations.parquet` and `simulation/solver/iterations.parquet`                |
 | `retry_histogram`           | `training/solver/retry_histogram.parquet` and `simulation/solver/retry_histogram.parquet`      |
+| `statistics_<label>` | `simulation/statistics/<path>.parquet`, where `<path>` is the raw file's path under `simulation/`: `statistics_hydros` is `simulation/statistics/hydros.parquet` and `statistics_generic_violations` is `simulation/statistics/violations/generic.parquet` |
+| `statistics_by_bus_<label>` | `simulation/statistics/by_bus/<label>.parquet` |
+| `statistics_system_<label>` | `simulation/statistics/system/<label>.parquet` |
+| `statistics_scenario_summary` | `simulation/statistics/scenario_summary.parquet` |
 
-`variables.csv` has no rows for `generic_constraints/rows.parquet`,
+`variables.csv` has no rows for `training/forward_passes/`,
+`generic_constraints/rows.parquet`,
 `generic_constraints/terms.parquet`, `generic_constraints/data_reads.parquet`,
 `training/dictionaries/bounds.parquet`, or the Parquet files under `hydro_models/`
 and `stochastic/`.
+
+A statistics label lists only the columns its table adds to the raw file: `statistic`, `quantile` and `sample_count`, plus `bus_id` for a `by_bus/` table whose raw family has none. The measures are documented under the raw label.
 
 ### `bounds.parquet`
 
@@ -440,3 +598,7 @@ block row that sets only `cost_per_mwh` adds no row.
 | `block_id`         | Int32   | Yes      | —     | 0-based block index on a per-block override row; `null` on the stage-level row.                                                   |
 | `bound_type_code`  | Int8    | No       | —     | Bound type code (see `codes.json` `bound_type` mapping).                                                                          |
 | `bound_value`      | Float64 | No       | —     | Resolved bound value in the bound's natural unit.                                                                                 |
+
+### `forward_passes.csv`
+
+Written only when `exports.forward_passes` is set. It has the same eight columns as `variables.csv`, with `block_aggregation` and `entity_aggregation` empty on every row, and one row per column that an export dataset adds to its source schema. `file` is the path below `training/`, for example `forward_passes/paths`, `forward_passes/violations/generic` or `forward_passes/statistics/hydros`, which lists `statistic`, `quantile`, `sample_count` and `iteration`.

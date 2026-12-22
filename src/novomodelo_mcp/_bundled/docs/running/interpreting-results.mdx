@@ -364,17 +364,22 @@ Polars, Pandas, R arrow, and DuckDB all support reading the entire directory
 as a single table and filtering by `scenario_id` at the storage layer.
 
 :::note[Table grain]
-Each row of a dispatch table (`hydros`, `thermals`, `buses`, `exchanges`,
-`hydro_bus_generation`, and the other per-block families) is one
-(`scenario_id`, `stage_id`, `block_id`, entity id); `hydro_bus_generation`
-adds `bus_id`. `costs` is one row per (`scenario_id`, `stage_id`) with a null
-`block_id`. `node_id` names the visited policy-graph node; `stage_id` and
-`block_id` are the stage and block ids declared in `stages.json`.
+Each row of a dispatch table (`buses`, `exchanges`, `hydro_bus_generation`,
+and the other per-block families) is one (`scenario_id`, `stage_id`,
+`block_id`, entity id); `hydro_bus_generation` adds `bus_id`. `hydros` and
+`thermals` have these block rows too, and `hydros` adds, per (`scenario_id`,
+`stage_id`, `hydro_id`), a stage row with a null `block_id`, which holds the
+values that exist once per stage. `thermals` adds the same stage row for each
+thermal configured for anticipated dispatch. `costs` is one row per
+(`scenario_id`, `stage_id`) with a null `block_id`. `node_id` names the
+visited policy-graph node; `stage_id` and `block_id` are the stage and block
+ids declared in `stages.json`.
 
 Aggregate within a (scenario, stage) first — sum energy and cost over blocks,
-weight a per-block rate such as `water_value_per_hm3` by block hours — and only then take statistics across
-scenarios. Each table's columns are listed in the
-[Output Format](/en/reference/output/).
+weight a per-block rate such as `water_value_per_hm3` on a chronological stage
+by block hours — and only then take statistics across scenarios. The
+[Output Format](/en/reference/output/) lists each table's columns and the rows
+each column is on.
 :::
 
 The printed outputs in this section and in
@@ -483,7 +488,7 @@ hydros <- open_dataset("results/simulation/hydros/") |> collect()
 # Total generation per hydro plant per stage in each scenario (sum over blocks)
 by_scenario <- hydros |>
   group_by(scenario_id, stage_id, hydro_id) |>
-  summarise(generation_mwh = sum(generation_mwh), .groups = "drop")
+  summarise(generation_mwh = sum(generation_mwh, na.rm = TRUE), .groups = "drop")
 
 # Mean and percentiles across scenarios per hydro plant per stage
 mean_gen <- by_scenario |>
@@ -621,7 +626,7 @@ thermals <- open_dataset("results/simulation/thermals/") |> collect()
 # Sum over stages and blocks within each scenario, then average over scenarios
 thermal_cost <- thermals |>
   group_by(scenario_id, thermal_id) |>
-  summarise(total_cost = sum(generation_cost), .groups = "drop") |>
+  summarise(total_cost = sum(generation_cost, na.rm = TRUE), .groups = "drop") |>
   group_by(thermal_id) |>
   summarise(mean_total_cost = mean(total_cost), .groups = "drop") |>
   arrange(thermal_id)
@@ -671,11 +676,15 @@ shape: (4, 3)
 ### (d) Water value (shadow price) from hydro output
 
 The `water_value_per_hm3` column in `simulation/hydros/` is the dual of the
-plant's water-balance row, in monetary units per hm³: the change in cost from
-one more hm³ of water in the reservoir. On a parallel stage every block row
-carries the stage row's value; on a chronological stage each block row carries
-its own block's value, so to aggregate a chronological stage weight the blocks
-by their duration (the block hours in `stages.json`).
+plant's water-balance constraint, in monetary units per hm³: the change in cost
+from one more hm³ of water in the reservoir. A parallel stage has one such
+constraint per plant, and its dual is on the stage row. A chronological stage
+has one per block, and each block row carries its own block's dual. To
+aggregate a chronological stage, weight the blocks by their duration (the block
+hours in `stages.json`). The snippet takes the stage row where it holds the
+value and the hours-weighted block rows otherwise, the rule the
+[Output Format](/en/reference/output/simulation/#simulationhydros) gives for
+every column.
 
 ```python
 import json
@@ -694,19 +703,33 @@ hours = pl.DataFrame(
 )
 
 hydros = pl.read_parquet("results/simulation/hydros/")
+keys = ["scenario_id", "stage_id", "hydro_id"]
+has_value = pl.col("water_value_per_hm3").is_not_null()
 
-# Hours-weighted mean over blocks within each (scenario, stage),
-# then the mean across scenarios
-water_value = (
+# A parallel stage holds the water value on its stage row
+stage_rows = (
     hydros
+    .filter(pl.col("block_id").is_null() & has_value)
+    .select(*keys, pl.col("water_value_per_hm3").alias("stage_water_value"))
+)
+
+# A chronological stage holds it on its block rows: weight them by their hours
+block_rows = (
+    hydros
+    .filter(pl.col("block_id").is_not_null() & has_value)
     .join(hours, on=["stage_id", "block_id"])
-    .group_by(["scenario_id", "stage_id", "hydro_id"])
+    .group_by(keys)
     .agg(
         (
             (pl.col("water_value_per_hm3") * pl.col("hours")).sum()
             / pl.col("hours").sum()
         ).alias("stage_water_value")
     )
+)
+
+# Then the mean across scenarios
+water_value = (
+    pl.concat([stage_rows, block_rows])
     .group_by(["hydro_id", "stage_id"])
     .agg(pl.col("stage_water_value").mean().alias("mean_water_value"))
     .sort(["hydro_id", "stage_id"])
@@ -738,7 +761,7 @@ hm³ then raises the cost.
 
 ### (e) Per-bus dispatch for a hydro plant split across buses
 
-`simulation/hydros/` reports one row per (`scenario_id`, `stage_id`,
+On its block rows, `simulation/hydros/` reports one row per (`scenario_id`, `stage_id`,
 `block_id`, `hydro_id`) — the plant's total over its unit groups, regardless of
 how many `unit_groups` it declares or how many buses they span. For the split
 by bus, read `simulation/hydro_bus_generation/`, keyed by (`scenario_id`,
@@ -775,7 +798,7 @@ shape: (4, 4)
 └──────────┴────────┴──────────┴─────────────────────┘
 ```
 
-`turbined_m3s` rows sum bit-exactly to the plant's `simulation/hydros/` row on
+`turbined_m3s` rows sum bit-exactly to the plant's `simulation/hydros/` block row on
 every production model. `generation_mw` rows sum bit-exactly only for FPHA or
 single-cell plants, and `generation_mwh` rows only for single-cell plants, since
 each row multiplies its own `generation_mw` by the block duration. A split of

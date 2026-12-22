@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from novomodelo_mcp.adapters import reference as REF
+from novomodelo_mcp.adapters import versions
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "sync_bundled.py"
@@ -233,11 +234,19 @@ def test_docs_embutidas_na_versao_do_mcp():
     )
 
 
+def _secao_esperada(produto: str) -> str | None:
+    """O bridge entra pelo pin, que fica abaixo da versão do MCP quando o novomodelo ganha
+    um patch que o bridge não acompanha."""
+    if produto == "novomodelo-bridge":
+        return versions.expected_bridge_version()
+    return _versao_pareada()
+
+
 @pytest.mark.parametrize("produto", ["novomodelo", "novomodelo-bridge"])
-def test_changelog_embutido_tem_a_secao_da_versao_do_mcp(produto):
+def test_changelog_embutido_tem_a_secao_da_versao_pareada(produto):
     man = json.loads((BUNDLED / "manifest.json").read_text(encoding="utf-8"))
-    assert _versao_pareada() in man["changelogs"][produto]["versoes"], (
-        f"o changelog embutido do {produto} não tem a seção da versão do MCP: rode "
+    assert _secao_esperada(produto) in man["changelogs"][produto]["versoes"], (
+        f"o changelog embutido do {produto} não tem a seção da versão pareada: rode "
         "scripts/sync_bundled.py com o clone na tag da versão"
     )
 

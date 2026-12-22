@@ -21,6 +21,11 @@ launch, and AWS ParallelCluster — see
 
 No Rust toolchain or C compiler required.
 
+The pre-built binaries print their terminal text in Brazilian Portuguese: they are the
+[Portuguese (pt-BR) build](#portuguese-pt-br-build). The terminal output quoted on the
+English pages comes from the English build, which `cargo install` and a source build
+give unless the `pt-br` feature is enabled.
+
 ### Linux and macOS
 
 ```bash
@@ -61,10 +66,12 @@ You can also download individual archives directly from the
 novomodelo version
 ```
 
-Expected output (exact versions and arch will vary):
+Expected output of the English build (exact versions and arch will vary). The pre-built
+binaries print the `comm`, `arch` and `build` labels as `comunicação`, `arquitetura` and
+`compilação`:
 
 ```
-novomodelo   v0.23.0
+novomodelo   v0.24.1
 solver: HiGHS 1.13.1
 comm:   local
 codecs: zstd, snappy, gzip, lz4
@@ -118,8 +125,8 @@ python -c "import novomodelo; print(novomodelo.__version__); print(novomodelo.ve
 ```
 
 ```text
-0.23.0
-{'version': '0.23.0', 'solver': 'HiGHS 1.13.1', 'comm': 'local', 'codecs': ['zstd', 'snappy', 'gzip', 'lz4'], 'arch': 'x86_64-linux', 'build': 'release'}
+0.24.1
+{'version': '0.24.1', 'solver': 'HiGHS 1.13.1', 'comm': 'local', 'codecs': ['zstd', 'snappy', 'gzip', 'lz4'], 'arch': 'x86_64-linux', 'build': 'release'}
 ```
 
 If the first line shows the installed version and the second a dictionary, the
@@ -137,7 +144,12 @@ cargo install novomodelo-cli
 ```
 
 Requires Rust 1.88+ and build prerequisites (see Build from Source below).
-Installs to `$CARGO_HOME/bin`.
+Installs to `$CARGO_HOME/bin`. This builds the English binary. For the Portuguese build
+of the pre-built binaries, enable the `pt-br` feature:
+
+```bash
+cargo install novomodelo-cli --features pt-br
+```
 
 ---
 
@@ -188,6 +200,33 @@ every target, so a C compiler whose default target has FMA changes neither the
 LP solutions nor the fitted production planes. Setting `-C target-feature` or
 `-C target-cpu` through `RUSTFLAGS` can change the kernel, and the run can then
 select different, equally valid cuts.
+
+### Portuguese (pt-BR) build
+
+To build a binary that prints in Brazilian Portuguese, enable the `pt-br` feature:
+
+```bash
+cargo build -p novomodelo-cli --release --features pt-br
+```
+
+The binary is written to `target/release/novomodelo`. It prints progress, summaries,
+run messages, `init`, `validate`, `schema` and `version` text, validation findings,
+library error messages and warnings, `--help` text and command-line parse errors in
+Portuguese.
+
+Nothing else changes. Files written to disk, the `validate --json` output and the case
+files `init` generates are identical to the English build. There is no runtime language
+switch: the language is fixed when the binary is compiled. The pre-built archives and
+installers of each release, the `novomodelo-mpi` archives included, are built with `pt-br`.
+`cargo install novomodelo-cli` and a source build without the feature print in English. The
+`novomodelo-python` package prints its messages in English.
+
+Some text stays in English in the Portuguese build:
+
+- Identifiers: command and flag names, file paths, and JSON keys and values.
+- Tracing level labels and field names.
+- Solver and operating-system messages.
+- Free-form details inside translated messages, printed as received.
 
 :::note[Contributors]
 To run the test suite, use `cargo test --workspace` (default HiGHS backend);
@@ -246,7 +285,7 @@ explicitly. The default build (no extra flags) uses HiGHS.
 The `novomodelo version` banner shows which backend is compiled in:
 
 ```
-novomodelo   v0.23.0
+novomodelo   v0.24.1
 solver: CLP 1.17.11
 comm:   local
 ...

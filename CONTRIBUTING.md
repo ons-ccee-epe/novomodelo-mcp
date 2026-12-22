@@ -180,8 +180,9 @@ com a ferramenta do novomodelo fixada no commit de uma tag.
 ## Parear com uma versão do novomodelo
 
 O MCP `X.Y.Z` pareia com o novomodelo `X.Y.Z`. O MCP fixa `novomodelo-bridge==X.Y.W`, e o
-bridge fixa `novomodelo-python==X.Y.Z`; `W` passa de `Z` num patch só do bridge. Em
-`src/novomodelo_mcp/adapters/versions.py`, `expected_bridge_version()` lê o pin do MCP e
+bridge fixa `novomodelo-python==X.Y.Z`. `W` é o patch do próprio bridge: passa de `Z` num
+patch só do bridge e fica abaixo dele quando o bridge não sai em todo patch do novomodelo.
+Em `src/novomodelo_mcp/adapters/versions.py`, `expected_bridge_version()` lê o pin do MCP e
 `expected_version()`, o do bridge: o executável, a biblioteca e as docs seguem o
 novomodelo, e o bridge, o pin.
 

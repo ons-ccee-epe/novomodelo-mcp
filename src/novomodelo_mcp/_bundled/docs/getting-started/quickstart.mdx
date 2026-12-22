@@ -10,6 +10,11 @@ enough to run in seconds, complete enough to demonstrate every stage of the work
 
 If you have not installed Novomodelo yet, start with [Installation](/en/getting-started/installation).
 
+:::note
+The terminal output on this page, the animation below included, comes from the English build.
+The pre-built binaries print the same lines in Portuguese (see [Portuguese (pt-BR) build](/en/getting-started/installation/#portuguese-pt-br-build)).
+:::
+
 ![Quick Start Demo](/getting-started/quickstart.gif)
 
 ---
@@ -25,7 +30,7 @@ summary to stderr:
 
 ```
  ╺━━━━━━━━━╻●
- ╺━━━━━━━━━╻●⚡  NOVOMODELO v0.23.0
+ ╺━━━━━━━━━╻●⚡  NOVOMODELO v0.24.1
  ╺━━━━━━━━━╻●   Power systems in Rust
 
 Created my_first_study case directory from template '1dtoy':
@@ -107,28 +112,30 @@ bars draw on stderr. Each phase's summary follows its progress; this excerpt
 starts at the training summary and leaves out the simulation progress lines:
 
 ```
-Training complete in 0.2s (128 iterations, iteration_limit)
+Training complete in 0.5s (128 iterations, iteration_limit)
   Lower bound:  2.06161e7 $/stage
   Upper bound:  5.79592e5 +/- 0.00000e0 $/stage
   Gap:          -97.18865% (started at 72.91002%)
   Policy rows:  384 active / 384 generated
   LP solves:    5632 (5632 first-try, 0 retried, 0 failed)
-  Avg iter:     2ms
-  Time split:   Forward  6ms (2%)   solve 6ms · wait 0ms (0% of phase)
-                Backward 82ms (31%)   solve 82ms · wait 0ms (0% of phase)
-                Serial   175ms (67%)   bound 16ms · selection 0ms · other 159ms
+  Avg iter:     4ms
+  Time split:   Forward  12ms (2%)   solve 12ms · wait 0ms (0% of phase)
+                Backward 277ms (49%)   solve 275ms · wait 0ms (0% of phase)
+                Serial   273ms (49%)   bound 77ms · selection 0ms · other 196ms
 Writing training outputs...
 Output written to my_first_study/results/ (0.1s)
 Simulation starting... (100 scenarios across 1 ranks × 1 threads)
-Simulation complete in 0.3s (100 scenarios)
-  Completed: 100  Failed: 0
+Simulation complete in 0.7s (100 scenarios)
+  Completed: 100
   Expected cost: 1.28652e7 +/- 5.74102e6 (std: 2.92909e7)
   LP solves:    400 (400 first-try, 0 retried, 0 failed)
-  Avg/scenario: 0.004s
-  Time split:   Solver 120ms (31%)
-                Other  263ms (69%)
+  Avg/scenario: 0.007s
+  Time split:   Solver 279ms (37%)
+                Other  467ms (63%)
 Writing simulation outputs...
 Output written to my_first_study/results/ (0.0s)
+Writing simulation statistics...
+Statistics written to my_first_study/results/simulation/statistics/ (4.0s)
 ```
 
 The results directory contains training convergence data, a FlatBuffers policy
@@ -164,6 +171,7 @@ my_first_study/results/
     hydros/
     inflow_lags/
     solver/
+    statistics/
     thermals/
 ```
 
@@ -349,13 +357,13 @@ novomodelo run my_first_study --output my_first_study/results-more
 The post-run summary, as an excerpt (the timings vary with the machine):
 
 ```text
-Training complete in 3.8s (128 iterations, iteration_limit)
+Training complete in 9.6s (128 iterations, iteration_limit)
   Lower bound:  2.06178e7 $/stage
   Upper bound:  1.73930e7 +/- 2.30248e7 $/stage
   Gap:          -15.64066% (started at -13.72705%)
   Policy rows:  3840 active / 3840 generated
-Simulation complete in 10.9s (2000 scenarios)
-  Completed: 2000  Failed: 0
+Simulation complete in 29.2s (2000 scenarios)
+  Completed: 2000
   Expected cost: 2.16935e7 +/- 1.92862e6 (std: 4.40053e7)
 ```
 
